@@ -30,6 +30,30 @@ function angleBetween(center, point) {
   return Math.atan2(point.y - center.yMm, point.x - center.xMm) * 180 / Math.PI;
 }
 
+// Patch that scales one object about the selection centre; text scales its font size instead of its box.
+export function scaleElementAboutCenter(element, center, scale) {
+  const patch = {
+    xMm: center.xMm + (element.xMm - center.xMm) * scale,
+    yMm: center.yMm + (element.yMm - center.yMm) * scale
+  };
+  if (element.type === "text") {
+    patch.fontSizeMm = element.fontSizeMm * scale;
+  } else {
+    patch.widthMm = element.widthMm * scale;
+    patch.heightMm = element.heightMm * scale;
+  }
+  return patch;
+}
+
+function scaleBoundsAboutCenter(bounds, center, scale) {
+  return {
+    left: center.xMm + (bounds.left - center.xMm) * scale,
+    top: center.yMm + (bounds.top - center.yMm) * scale,
+    right: center.xMm + (bounds.right - center.xMm) * scale,
+    bottom: center.yMm + (bounds.bottom - center.yMm) * scale
+  };
+}
+
 function clampWarp(angle) {
   return Math.max(-79, Math.min(79, angle));
 }
@@ -133,12 +157,14 @@ export class CanvasController {
       ? { xMm: (bounds.left + bounds.right) / 2, yMm: (bounds.top + bounds.bottom) / 2 }
       : getCenter(element);
     const startDistance = Math.hypot(point.x - center.xMm, point.y - center.yMm);
+      const startBounds = bounds;
     this.interaction = {
       type: "transform",
       pointerId: event.pointerId,
       id,
       selected,
       tool,
+      startBounds,
       startPoint: point,
       center,
       startDistance,
@@ -198,10 +224,10 @@ export class CanvasController {
     if (action.type === "resize") {
       // Corners keep the proportions unless Shift is held; edges always stretch one axis.
       const { bounds, sx, sy } = resizeBounds(action.startBounds, action.handle, { x: point.x, y: point.y }, { proportional: !event.shiftKey });
-      this.callbacks.updateMany(action.selected.map((element) => ({
-        id: element.id,
-        patch: scaleElementPatch(element, action.startBounds, bounds, sx, sy)
-      })), false);
+      action.resize = { bounds, sx, sy };
+      // scaleElementPatch maps x to bounds.left + (x - start.left) * sx, which is this affine matrix.
+      const matrix = { a: sx, d: sy, e: bounds.left - sx * action.startBounds.left, f: bounds.top - sy * action.startBounds.top };
+      this.callbacks.previewMatrix?.(action.selected.map((element) => element.id), matrix, bounds);
       return;
     }
     const deltaX = point.x - action.startPoint.x;
@@ -209,33 +235,27 @@ export class CanvasController {
 
     if (action.tool === "move") {
       // Dragging only shifts the drawn objects; the document is updated once on release.
-      action.delta = { x: deltaX, y: deltaY };
-      this.callbacks.previewMove(action.selected.map((element) => element.id), deltaX, deltaY);
+      const snapped = this.callbacks.snapMoveDelta?.(action.selected.map((element) => element.id), action.startBounds, { x: deltaX, y: deltaY }) ?? { x: deltaX, y: deltaY };
+      action.delta = snapped;
+      this.callbacks.previewMove(action.selected.map((element) => element.id), snapped.x, snapped.y);
     } else if (action.tool === "size") {
+      // The drag only transforms the selected nodes; the document is rebuilt once on release.
       const currentDistance = Math.hypot(point.x - action.center.xMm, point.y - action.center.yMm);
       const scale = Math.max(0.01, 1 + (currentDistance - action.startDistance) / action.scaleReference);
-      this.callbacks.updateMany(action.selected.map((element) => {
-        const patch = {
-          xMm: action.center.xMm + (element.xMm - action.center.xMm) * scale,
-          yMm: action.center.yMm + (element.yMm - action.center.yMm) * scale
-        };
-        if (element.type === "text") {
-          patch.fontSizeMm = element.fontSizeMm * scale;
-        } else {
-          patch.widthMm = element.widthMm * scale;
-          patch.heightMm = element.heightMm * scale;
-        }
-        return { id: element.id, patch };
-      }), false);
+      action.scale = scale;
+      const matrix = { a: scale, d: scale, e: action.center.xMm * (1 - scale), f: action.center.yMm * (1 - scale) };
+      this.callbacks.previewMatrix?.(action.selected.map((element) => element.id), matrix, scaleBoundsAboutCenter(action.startBounds, action.center, scale));
     } else if (action.tool === "rotate") {
       const angleDelta = angleBetween(action.center, point) - action.startAngle;
       const normalizedDelta = ((angleDelta + 180) % 360 + 360) % 360 - 180;
-      this.callbacks.update(action.id, { rotationDeg: action.startRotation + normalizedDelta });
+      action.patch = { rotationDeg: action.startRotation + normalizedDelta };
+      this.callbacks.previewElement?.(action.id, action.patch);
     } else if (action.tool === "warp") {
-      this.callbacks.update(action.id, {
+      action.patch = {
         skewXDeg: clampWarp(action.startSkewX + deltaX / action.scaleMm * 30),
         skewYDeg: clampWarp(action.startSkewY + deltaY / action.scaleMm * 30)
-      });
+      };
+      this.callbacks.previewElement?.(action.id, action.patch);
     }
   }
 
@@ -273,6 +293,25 @@ export class CanvasController {
         this.callbacks.updateMany(action.selected.map((element) => ({
           id: element.id,
           patch: { xMm: element.xMm + x, yMm: element.yMm + y }
+        })), false);
+      }
+    } else if (action.tool === "rotate" || action.tool === "warp") {
+      this.callbacks.clearMovePreview({ cancelled });
+      if (cancelled) return;
+      if (action.patch) this.callbacks.update(action.id, action.patch);
+    } else if (action.tool === "size") {
+      this.callbacks.clearMovePreview({ cancelled });
+      if (cancelled) return;
+      if (action.resize) {
+        const { bounds, sx, sy } = action.resize;
+        this.callbacks.updateMany(action.selected.map((element) => ({
+          id: element.id,
+          patch: scaleElementPatch(element, action.startBounds, bounds, sx, sy)
+        })), false);
+      } else if (action.scale != null) {
+        this.callbacks.updateMany(action.selected.map((element) => ({
+          id: element.id,
+          patch: scaleElementAboutCenter(element, action.center, action.scale)
         })), false);
       }
     }

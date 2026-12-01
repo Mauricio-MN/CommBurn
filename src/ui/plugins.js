@@ -32,6 +32,8 @@ export async function loadDesktopPlugins({
   notify = () => {}
 } = {}) {
   const response = await fetchImpl("/api/plugins");
+  // Static builds (the Android www bundle) have no local plugin API, so there is nothing to load or report.
+  if (response.status === 404) return { loaded: [], errors: [] };
   if (!response.ok) throw new Error(`Não foi possível listar plugins (${response.status}).`);
   const result = await response.json();
   if (!Array.isArray(result.plugins)) throw new TypeError("A lista de plugins desktop é inválida.");

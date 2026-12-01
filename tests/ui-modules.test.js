@@ -331,6 +331,21 @@ test("desktop plugins receive their own translations and follow the active local
   assert.equal(notifications, 0);
 });
 
+test("static builds without the plugin API load nothing and report no error", async () => {
+  const result = await loadDesktopPlugins({
+    documentRef: { querySelector: () => null },
+    fetchImpl: async () => ({ ok: false, status: 404 })
+  });
+  assert.deepEqual(result, { loaded: [], errors: [] });
+});
+
+test("a failing plugin list is still reported as an error", async () => {
+  await assert.rejects(loadDesktopPlugins({
+    documentRef: { querySelector: () => null },
+    fetchImpl: async () => ({ ok: false, status: 500 })
+  }), /500/);
+});
+
 test("desktop plugin activation errors are isolated and reported", async () => {
   const result = await loadDesktopPlugins({
     fetchImpl: async () => ({

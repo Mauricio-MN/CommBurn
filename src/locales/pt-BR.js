@@ -95,7 +95,7 @@ export default Object.freeze({
       showMarkers: "Mostrar começo e fim do trabalho no desenho",
       coordinatesHelp: "Em coordenadas absolutas, defina o zero no controlador. Na posição atual, coloque a cabeça no ponto escolhido do desenho: o trabalho usa movimentos relativos sem alterar o zero. Confira manualmente se toda a trajetória cabe na máquina; o CommBurn não lê sensores."
     },
-    sidebar: { label: "Ferramentas do trabalho", navigation: "Ir para seção", tools: "Ferramentas", layers: "Camadas", create: "Criar", area: "Área", machine: "Máquina" },
+    sidebar: { label: "Ferramentas do trabalho", navigation: "Ir para seção", tools: "Ferramentas", layers: "Camadas", create: "Criar", area: "Área", machine: "Máquina", object: "Objeto" },
     layers: {
       title: "Camadas de trabalho",
       description: "Operação, potência e avanço independentes",
@@ -457,10 +457,16 @@ export default Object.freeze({
       editProjectName: "Editar nome do projeto",
       shortcuts: "Atalhos",
       shortcutsTooltip: "Ver atalhos de teclado.",
+      snap: "Imã",
+      snapTooltip: "Imã: encaixa objetos movidos na grade e nas bordas de outros objetos.",
+      grid: "Grade",
+      gridTooltip: "Linhas de grade partindo da régua, por toda a área de trabalho.",
       zoomGroup: "Zoom da área de trabalho",
       zoomIn: "Aumentar zoom",
       zoomOut: "Reduzir zoom",
       zoomReset: "Voltar o zoom para 100%",
+      panelsToggle: "Ferramentas",
+      panelsToggleTooltip: "Mostrar ou ocultar o painel de ferramentas",
       stageBackground: "Fundo",
       stageBackgroundTooltip: "Cor de fundo da área de trabalho (não é exportada)",
       noSelection: "Nenhum objeto selecionado",
@@ -489,6 +495,7 @@ export default Object.freeze({
       edit: { label: "Editar", description: "Selecione um objeto e edite suas propriedades numéricas." },
       rotate: { label: "Rotacionar", description: "Arraste ao redor do objeto para definir seu ângulo." },
       warp: { label: "Distorcer", description: "Arraste para distorcer; use os campos para ajustes precisos." },
+      transform: { label: "Transformar", description: "Mover, redimensionar, girar ou distorcer. Escolha o modo abaixo; M, S, R e W trocam de modo." },
       shortcut: "Atalho {key}.",
       status: "{tool}: {description} {shortcut}"
     }

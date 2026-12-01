@@ -36,14 +36,16 @@
     </header>
 
     <main class="workspace">
-      <aside class="sidebar" aria-label="Ferramentas do trabalho" data-i18n-aria-label="ui.sidebar.label">
+      <aside class="sidebar" id="workspace-sidebar" aria-label="Ferramentas do trabalho" data-i18n-aria-label="ui.sidebar.label">
         <nav class="sidebar-nav" aria-label="Ir para seção" data-i18n-aria-label="ui.sidebar.navigation">
           <a href="#action-toolbar" data-i18n="ui.sidebar.tools">Ferramentas</a>
           <a href="#sidebar-layers" data-i18n="ui.sidebar.layers">Camadas</a>
           <a href="#sidebar-create" data-i18n="ui.sidebar.create">Criar</a>
           <a href="#sidebar-area" data-i18n="ui.sidebar.area">Área</a>
           <a href="#machine-panel" data-i18n="ui.sidebar.machine">Máquina</a>
+          <a href="#object-inspector" data-i18n="ui.sidebar.object" hidden>Objeto</a>
         </nav>
+        <div class="mobile-more-slot" id="mobile-more-slot"></div>
         <section class="panel tool-panel" data-ui-module="action-toolbar" data-extension-slot="toolbar-tools">
           <div class="panel-heading"><span class="section-icon icon-blue" aria-hidden="true">⌘</span><div><h2 data-i18n="ui.action.title">Ação</h2><p data-i18n="ui.action.description">Escolha como interagir com os objetos</p></div></div>
           <div class="tool-grid" id="action-toolbar" role="toolbar" aria-label="Ferramentas de objeto" data-i18n-aria-label="ui.action.toolbar"></div>
@@ -244,7 +246,7 @@
 
       <section class="canvas-area" aria-label="Pré-visualização do trabalho">
         <nav class="document-tabs" id="document-tabs" aria-label="Documentos abertos" data-i18n-aria-label="ui.tabs.label"></nav>
-    <div class="canvas-toolbar" data-ui-module="canvas-header" data-extension-slot="canvas-header"><div class="document-name"><span class="document-icon" aria-hidden="true">◇</span><input id="project-name" class="project-name" type="text" value="Trabalho sem título" maxlength="60" aria-label="Nome do projeto" data-i18n-aria-label="ui.canvas.projectName" title="Editar nome do projeto" data-i18n-title="ui.canvas.editProjectName"><span class="saved-badge" id="save-state" data-saved-state="unsaved">Não salvo</span></div><div class="zoom-controls" role="group" aria-label="Zoom da área de trabalho" data-i18n-aria-label="ui.canvas.zoomGroup"><button class="button button-secondary zoom-button" id="zoom-out" type="button" aria-label="Reduzir zoom" data-i18n-aria-label="ui.canvas.zoomOut" title="Reduzir zoom" data-i18n-title="ui.canvas.zoomOut">−</button><button class="button button-secondary zoom-button zoom-reset" id="zoom-reset" type="button" title="Voltar o zoom para 100%" data-i18n-title="ui.canvas.zoomReset">100%</button><button class="button button-secondary zoom-button" id="zoom-in" type="button" aria-label="Aumentar zoom" data-i18n-aria-label="ui.canvas.zoomIn" title="Aumentar zoom" data-i18n-title="ui.canvas.zoomIn">+</button></div><div class="canvas-actions"><span data-i18n="ui.canvas.area">Área</span><span class="zoom-value" id="canvas-size">180 × 120 mm</span><label class="stage-background-field"><span data-i18n="ui.canvas.stageBackground">Fundo</span><input id="stage-background" type="color" value="#ffffff" data-i18n-title="ui.canvas.stageBackgroundTooltip" title="Cor de fundo da área de trabalho (não é exportada)"></label><button class="button button-secondary shortcut-help" id="shortcut-help" type="button" data-tooltip="Ver atalhos de teclado." data-i18n-title="ui.canvas.shortcutsTooltip"><span data-i18n="ui.canvas.shortcuts">Atalhos</span> <kbd>?</kbd></button></div></div>
+    <div class="canvas-toolbar" data-ui-module="canvas-header" data-extension-slot="canvas-header"><div class="document-name"><span class="document-icon" aria-hidden="true">◇</span><input id="project-name" class="project-name" type="text" value="Trabalho sem título" maxlength="60" aria-label="Nome do projeto" data-i18n-aria-label="ui.canvas.projectName" title="Editar nome do projeto" data-i18n-title="ui.canvas.editProjectName"><span class="saved-badge" id="save-state" data-saved-state="unsaved">Não salvo</span></div><div class="zoom-controls" role="group" aria-label="Zoom da área de trabalho" data-i18n-aria-label="ui.canvas.zoomGroup"><button class="button button-secondary zoom-button" id="zoom-out" type="button" aria-label="Reduzir zoom" data-i18n-aria-label="ui.canvas.zoomOut" title="Reduzir zoom" data-i18n-title="ui.canvas.zoomOut">−</button><button class="button button-secondary zoom-button zoom-reset" id="zoom-reset" type="button" title="Voltar o zoom para 100%" data-i18n-title="ui.canvas.zoomReset">100%</button><button class="button button-secondary zoom-button" id="zoom-in" type="button" aria-label="Aumentar zoom" data-i18n-aria-label="ui.canvas.zoomIn" title="Aumentar zoom" data-i18n-title="ui.canvas.zoomIn">+</button></div><div class="canvas-actions"><span data-i18n="ui.canvas.area">Área</span><span class="zoom-value" id="canvas-size">180 × 120 mm</span><label class="stage-background-field"><span data-i18n="ui.canvas.stageBackground">Fundo</span><input id="stage-background" type="color" value="#ffffff" data-i18n-title="ui.canvas.stageBackgroundTooltip" title="Cor de fundo da área de trabalho (não é exportada)"></label><button class="button button-secondary shortcut-help" id="snap-toggle" type="button" aria-pressed="false" data-i18n="ui.canvas.snap" data-i18n-title="ui.canvas.snapTooltip" title="Imã: encaixa objetos na grade e nas bordas de outros objetos">Imã</button><button class="button button-secondary shortcut-help" id="grid-toggle" type="button" aria-pressed="false" data-i18n="ui.canvas.grid" data-i18n-title="ui.canvas.gridTooltip" title="Linhas de grade partindo da régua">Grade</button><button class="button button-secondary shortcut-help" id="shortcut-help" type="button" data-tooltip="Ver atalhos de teclado." data-i18n-title="ui.canvas.shortcutsTooltip"><span data-i18n="ui.canvas.shortcuts">Atalhos</span> <kbd>?</kbd></button></div></div>
         <div class="stage">
           <div class="board-frame" id="board-frame" data-ui-module="canvas" data-extension-slot="canvas">
             <div class="ruler ruler-top" id="ruler-x" aria-hidden="true"></div>
@@ -267,8 +269,10 @@
         </section>
         <footer class="statusbar"><span id="selection-status" data-i18n="ui.canvas.noSelection">Nenhum objeto selecionado</span><span id="active-tool-status">Selecionar · V</span><span class="stage-note"><span class="status-dot"></span> <span data-i18n="ui.canvas.scale">Escala e medidas em milímetros</span></span><span>CommBurn</span></footer>
         <div id="notice" class="notice" role="status" aria-live="polite"></div>
+        <button class="mobile-panels-toggle" id="mobile-panels-toggle" type="button" aria-controls="workspace-sidebar" aria-expanded="false" data-i18n-aria-label="ui.canvas.panelsToggle" data-i18n-title="ui.canvas.panelsToggleTooltip" title="Mostrar ou ocultar o painel de ferramentas"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
       </section>
     </main>
+    <div class="mobile-scrim" id="mobile-scrim" hidden></div>
     <input id="svg-file-input" type="file" accept=".svg,.json,.jfif,.jpe,image/*,application/json" hidden>
     <dialog id="svg-import-dialog" class="svg-import-dialog" aria-labelledby="svg-import-title">
       <form method="dialog">

@@ -1,0 +1,314 @@
+/* Template Android (build:www, <html class="platform-android">): tema claro, trilho de ferramentas
+   à esquerda, barra superior enxuta e painel inferior com abas. Respeita as áreas seguras do sistema. */
+
+html.platform-android,
+html.platform-android body {
+  box-sizing: border-box;
+}
+
+html.platform-android body {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  margin: 0;
+  overflow: hidden;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  color: #1f2937;
+  background: #f3f5f8;
+  overscroll-behavior: none;
+}
+
+html.platform-android button,
+html.platform-android summary,
+html.platform-android select {
+  touch-action: manipulation;
+}
+
+/* Top bar: menu, nome do projeto e Salvar */
+html.platform-android .topbar {
+  flex: 0 0 auto;
+  gap: 8px;
+  height: 56px;
+  padding: 0 10px;
+  background: #fff;
+  border-bottom: 1px solid #e3e7ee;
+}
+
+html.platform-android .brand {
+  display: none;
+}
+
+html.platform-android .topbar-end {
+  display: flex;
+  gap: 6px;
+  margin-left: 0;
+}
+
+html.platform-android .topbar-end > .unit-pill {
+  display: none;
+}
+
+html.platform-android .menu > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  color: #1f2937;
+  font-size: 0;
+  border-radius: 10px;
+}
+
+html.platform-android .menu > summary::before {
+  content: "☰";
+  font-size: 20px;
+  line-height: 1;
+}
+
+html.platform-android .menu-popover {
+  top: 46px;
+  left: 0;
+}
+
+html.platform-android .document-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+html.platform-android .document-name .project-name {
+  width: 100%;
+  max-width: none;
+}
+
+html.platform-android .document-name .saved-badge {
+  display: none;
+}
+
+html.platform-android #save-project {
+  min-height: 36px;
+  padding: 0 16px;
+  color: #fff;
+  background: #f5821f;
+  border-radius: 18px;
+  box-shadow: none;
+  font-size: 14px;
+}
+
+/* Layout: trilho + canvas em cima, painel inferior embaixo */
+html.platform-android .workspace {
+  display: grid;
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template-columns: 64px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: "rail canvas" "panel panel";
+}
+
+html.platform-android .android-rail {
+  grid-area: rail;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 8px 6px;
+  overflow-y: auto;
+  background: #fff;
+  border-right: 1px solid #e3e7ee;
+}
+
+html.platform-android .android-rail .tool-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+html.platform-android .android-rail .tool-button {
+  min-height: 56px;
+  padding: 6px 0;
+  color: #4b5563;
+  background: transparent;
+  border: 0;
+  border-radius: 12px;
+}
+
+html.platform-android .android-rail .tool-button.is-active {
+  color: #f5821f;
+  background: #fff1e4;
+  border: 0;
+}
+
+html.platform-android .android-rail .tool-button kbd {
+  display: none;
+}
+
+html.platform-android .canvas-area {
+  grid-area: canvas;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: #eef1f5;
+}
+
+html.platform-android .document-tabs {
+  padding: 4px 8px 0;
+  background: #fff;
+  border-bottom: 1px solid #e3e7ee;
+}
+
+html.platform-android .canvas-toolbar {
+  display: none;
+}
+
+html.platform-android .zoom-controls {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 10;
+  gap: 2px;
+  padding: 3px;
+  background: #fff;
+  border: 1px solid #e3e7ee;
+  border-radius: 999px;
+  box-shadow: 0 2px 8px rgb(20 30 50 / 12%);
+}
+
+html.platform-android .zoom-controls .zoom-button {
+  min-height: 34px;
+  min-width: 34px;
+  border: 0;
+  background: transparent;
+}
+
+html.platform-android .stage {
+  min-height: 0;
+  padding: 4px 4px 56px;
+  place-items: center;
+  background-color: #eef1f5;
+}
+
+html.platform-android .statusbar {
+  display: none;
+}
+
+/* Painel inferior: abas no topo e conteúdo rolável */
+html.platform-android .sidebar {
+  grid-area: panel;
+  position: static;
+  z-index: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: 40dvh;
+  min-height: 0;
+  padding: 0 0 calc(8px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  background: #fff;
+  border: 0;
+  border-top: 1px solid #e3e7ee;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+  visibility: visible;
+  transition: none;
+}
+
+html.platform-android .sidebar::before {
+  display: none;
+}
+
+html.platform-android .sidebar-nav {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  margin: 0;
+  padding: 0 8px;
+  background: #fff;
+  border-bottom: 1px solid #eef1f5;
+  scrollbar-width: none;
+}
+
+html.platform-android .sidebar-nav a {
+  flex: 1 1 0;
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  color: #6b7280;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+html.platform-android .sidebar-nav a.is-active {
+  color: #f5821f;
+  border-bottom-color: #f5821f;
+  font-weight: 650;
+}
+
+html.platform-android .sidebar-nav a[hidden] {
+  display: none;
+}
+
+/* Bottom sheet: tabs keep their height; only the sheet itself scrolls */
+html.platform-android .sidebar > * {
+  flex: 0 0 auto;
+}
+
+/* Only the active tab's section is visible in the bottom sheet */
+html.platform-android .sidebar > [data-android-tab] {
+  display: none;
+}
+
+html.platform-android .sidebar > [data-android-tab].is-tab-active:not([hidden]) {
+  display: block;
+}
+
+html.platform-android .sidebar-nav a[href="#action-toolbar"] {
+  display: none;
+}
+
+html.platform-android .sidebar .panel {
+  padding: 12px 14px;
+  background: #fff;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html.platform-android .mobile-more-slot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #eef1f5;
+}
+
+html.platform-android .mobile-more-slot .button,
+html.platform-android .mobile-more-slot select {
+  min-height: 40px;
+  font-size: 13px;
+}
+
+html.platform-android .mobile-more-slot .button {
+  flex: 1 1 auto;
+}
+
+/* Sem botão flutuante nem folha: o painel inferior já está sempre visível */
+html.platform-android .mobile-panels-toggle,
+html.platform-android .mobile-scrim {
+  display: none;
+}
+
+/* The floating quick-properties card duplicates the Object tab on phones and would cover the canvas */
+html.platform-android .quick-properties {
+  display: none;
+}

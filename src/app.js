@@ -7,6 +7,7 @@ import { listSystemFontFamilies, showAllFontOptionsOnFocus } from "./ui/font-opt
 import { parseProject, serializeProject } from "./core/project.js";
 import { ImageEditor as RasterImageEditor } from "../node_modules/@jodit/image-editor/dist/jodit-image-editor.js";
 import { CanvasController, getSelectionBounds } from "./ui/canvas-controller.js";
+import { snapMove } from "./ui/snap.js";
 import { renderSizeHandles } from "./ui/size-handles.js";
 import { RasterPreview } from "./ui/raster-preview.js";
 import { DocumentHistory } from "./ui/history.js";
@@ -399,24 +400,67 @@ function renderRuler(container, lengthMm, vertical = false, zeroAtEnd = false) {
   }
 }
 
+// Space kept around the drawing for rulers and stage padding. Shells (e.g. the Android entry) can adjust it.
+let boardReserve = { stageHorizontal: 72, drawingInset: 42, stageVertical: 10 + 24 };
+// Grid spacing, in millimetres: shared by the visible grid and the magnet.
+const GRID_MM = 10;
+const SNAP_THRESHOLD_MM = 2;
+let gridEnabled = false;
+export function setBoardReserve(reserve) {
+  boardReserve = { ...boardReserve, ...reserve };
+  resizeBoard();
+}
 function resizeBoard(widthMm = currentDocument.widthMm, heightMm = currentDocument.heightMm) {
   const ratio = widthMm / heightMm;
-  const availableWidth = Math.max(0, stage.clientWidth - 72);
-  const stageVerticalPadding = 10 + 24;
+  const availableWidth = Math.max(0, stage.clientWidth - boardReserve.stageHorizontal);
   const topRulerHeight = 27;
-  const availableHeight = Math.max(0, stage.clientHeight - stageVerticalPadding - topRulerHeight);
-  const drawingWidth = Math.min(1100, availableWidth - 42, availableHeight * ratio) * viewZoom;
+  const availableHeight = Math.max(0, stage.clientHeight - boardReserve.stageVertical - topRulerHeight);
+  const drawingWidth = Math.min(1100, availableWidth - boardReserve.drawingInset, availableHeight * ratio) * viewZoom;
   boardFrame.style.width = `${Math.max(0, drawingWidth) + 42}px`;
   boardFrame.style.setProperty("--doc-ratio", `${widthMm} / ${heightMm}`);
   drawSizeHandles();
+  updateGridBackground();
+}
+
+// The grid is painted on the stage behind the drawing, so its lines run from the rulers across the whole workspace.
+// Lines are placed in stage content coordinates so they stay aligned with the artboard while zooming and scrolling.
+function updateGridBackground() {
+  if (!gridEnabled) return;
+  const artboardBox = artboard.getBoundingClientRect();
+  const stageBox = stage.getBoundingClientRect();
+  const stepPx = GRID_MM * (artboardBox.width / currentDocument.widthMm);
+  const originX = artboardBox.left - stageBox.left - stage.clientLeft + stage.scrollLeft;
+  const originY = artboardBox.top - stageBox.top - stage.clientTop + stage.scrollTop;
+  const wrap = (value) => ((value % stepPx) + stepPx) % stepPx;
+  stage.style.setProperty("--grid-step", `${stepPx}px`);
+  stage.style.setProperty("--grid-x", `${wrap(originX)}px`);
+  stage.style.setProperty("--grid-y", `${wrap(originY)}px`);
 }
 
 // The size tool shows a box with grab handles around the selection; their size follows the zoom.
-function drawSizeHandles() {
+function drawSizeHandles(bounds = null) {
   const ids = new Set(selectedIds);
   const selected = activeTool === "size" ? currentDocument.elements.filter((element) => ids.has(element.id)) : [];
   const pixelsPerMm = artboard.getScreenCTM?.()?.a;
-  renderSizeHandles(sizeHandles, selected.length ? getSelectionBounds(selected) : null, pixelsPerMm > 0 ? 1 / pixelsPerMm : 1);
+  renderSizeHandles(sizeHandles, bounds ?? (selected.length ? getSelectionBounds(selected) : null), pixelsPerMm > 0 ? 1 / pixelsPerMm : 1);
+}
+
+// Rotate and warp: the node takes the transform the renderer would give the changed object, so the drag stays cheap.
+function previewElementSelection(id, patch) {
+  const element = currentDocument.elements.find((candidate) => candidate.id === id);
+  if (!element) return;
+  const rendered = new DOMParser().parseFromString(
+    renderSvg({ ...currentDocument, elements: [{ ...element, ...patch }], origin: STAGE_ORIGIN }),
+    "image/svg+xml"
+  );
+  const transform = rendered.querySelector(`[id="${CSS.escape(id)}"]`)?.getAttribute("transform") ?? "";
+  rasterPreview.previewNodeTransforms([id], () => transform);
+}
+
+// Size drags move the handles with the preview, so the box follows the pointer without rebuilding the drawing.
+function previewMatrixSelection(ids, matrix, bounds) {
+  rasterPreview.previewMatrix(ids, matrix);
+  drawSizeHandles(bounds);
 }
 
 function syncInspector() {
@@ -595,6 +639,43 @@ function updateSelected(patch, saveHistory = true, refreshInspector = true) {
 const rasterPreview = new RasterPreview(artboard, objects);
 // Set when a drag ends; the next model update keeps the already-shifted nodes instead of rebuilding them.
 let movePreviewPendingDrop = false;
+
+let snapEnabled = false;
+
+function snapMoveDelta(ids, bounds, delta) {
+  if (!snapEnabled) return delta;
+  const moving = new Set(ids);
+  const others = currentDocument.elements
+    .filter((element) => !moving.has(element.id))
+    .map((element) => getSelectionBounds([element]));
+  return snapMove(bounds, delta, others, { gridMm: GRID_MM, thresholdMm: SNAP_THRESHOLD_MM });
+}
+
+const snapButton = byId("snap-toggle");
+snapButton.addEventListener("click", () => {
+  snapEnabled = !snapEnabled;
+  snapButton.setAttribute("aria-pressed", String(snapEnabled));
+});
+
+const gridButton = byId("grid-toggle");
+
+// Phone widths show the tools sheet through a floating button; the scrim closes it.
+const toolsSheet = byId("workspace-sidebar");
+const toolsSheetToggle = byId("mobile-panels-toggle");
+const toolsSheetScrim = byId("mobile-scrim");
+function setToolsSheetOpen(open) {
+  toolsSheet.classList.toggle("is-open", open);
+  toolsSheetToggle.setAttribute("aria-expanded", String(open));
+  toolsSheetScrim.hidden = !open;
+}
+toolsSheetToggle.addEventListener("click", () => setToolsSheetOpen(!toolsSheet.classList.contains("is-open")));
+toolsSheetScrim.addEventListener("click", () => setToolsSheetOpen(false));
+gridButton.addEventListener("click", () => {
+  gridEnabled = !gridEnabled;
+  gridButton.setAttribute("aria-pressed", String(gridEnabled));
+  stage.classList.toggle("is-grid", gridEnabled);
+  updateGridBackground();
+});
 
 function previewMoveSelection(ids, dxMm, dyMm) {
   rasterPreview.preview(ids, dxMm, dyMm);
@@ -3413,6 +3494,9 @@ new CanvasController(artboard, {
   },
   updateMany: (updates) => updateMany(updates, false),
   previewMove: previewMoveSelection,
+  snapMoveDelta,
+  previewMatrix: previewMatrixSelection,
+  previewElement: previewElementSelection,
   clearMovePreview,
   commit: commitHistory
 });

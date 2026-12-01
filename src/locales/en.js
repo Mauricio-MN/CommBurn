@@ -95,7 +95,7 @@ export default Object.freeze({
       showMarkers: "Show job start and end on the drawing",
       coordinatesHelp: "For absolute coordinates, set the controller zero. For current position, place the head at the chosen drawing point: the job uses relative moves without changing zero. Check manually that the whole path fits the machine; CommBurn does not read sensors."
     },
-    sidebar: { label: "Work tools", navigation: "Jump to section", tools: "Tools", layers: "Layers", create: "Create", area: "Area", machine: "Machine" },
+    sidebar: { label: "Work tools", navigation: "Jump to section", tools: "Tools", layers: "Layers", create: "Create", area: "Area", machine: "Machine", object: "Object" },
     layers: {
       title: "Work layers",
       description: "Independent operation, power, and feed",
@@ -456,10 +456,16 @@ export default Object.freeze({
       editProjectName: "Edit project name",
       shortcuts: "Shortcuts",
       shortcutsTooltip: "View keyboard shortcuts.",
+      snap: "Snap",
+      snapTooltip: "Magnet: snaps moved objects to the grid and to other objects' edges.",
+      grid: "Grid",
+      gridTooltip: "Grid lines from the rulers across the workspace.",
       zoomGroup: "Workspace zoom",
       zoomIn: "Zoom in",
       zoomOut: "Zoom out",
       zoomReset: "Reset zoom to 100%",
+      panelsToggle: "Tools",
+      panelsToggleTooltip: "Show or hide the tools panel",
       stageBackground: "Background",
       stageBackgroundTooltip: "Workspace background colour (not exported)",
       noSelection: "No object selected",
@@ -488,6 +494,7 @@ export default Object.freeze({
       edit: { label: "Edit", description: "Select an object and edit its numeric properties." },
       rotate: { label: "Rotate", description: "Drag around the object to set its angle." },
       warp: { label: "Warp", description: "Drag to warp; use fields for precise adjustments." },
+      transform: { label: "Transform", description: "Move, resize, rotate or warp. Pick the mode below; M, S, R and W switch modes." },
       shortcut: "Shortcut {key}.",
       status: "{tool}: {description} {shortcut}"
     }

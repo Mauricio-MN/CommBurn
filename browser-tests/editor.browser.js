@@ -110,6 +110,8 @@ test("sidebar navigation and compact layers keep settings accessible across scre
   assert.ok(await page.locator(".sidebar").evaluate((sidebar) => sidebar.scrollTop > 0));
   assert.equal(await page.locator("#machine-panel").isVisible(), true);
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("#mobile-panels-toggle").click();
+  await page.locator(".sidebar.is-open").waitFor();
   await page.locator('.sidebar-nav a[href="#sidebar-layers"]').click();
   assert.equal(await fill.locator('[data-layer-property="fillAlgorithm"]').isVisible(), true);
   const overflow = await page.locator(".sidebar").evaluate((sidebar) => sidebar.scrollWidth - sidebar.clientWidth);
@@ -229,6 +231,7 @@ async function scrollSidebarWithoutRedraw(page) {
 async function startDrag(page) {
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press("Control+A");
+  await page.locator('button[data-tool-group="transform"]').click();
   await page.locator('button[data-tool="move"]').click();
   const first = page.locator("#objects [data-id]").first();
   await first.scrollIntoViewIfNeeded();
@@ -423,6 +426,7 @@ test("interleaved selection uses separate raster runs without moving other objec
   await page.mouse.move(end.x, end.y, { steps: 3 });
   await page.mouse.up();
   await page.waitForFunction(() => document.querySelectorAll("#objects [data-id].selected").length === 20, null, { timeout: ACTION_TIMEOUT_MS });
+  await page.locator('button[data-tool-group="transform"]').click();
   await page.locator('button[data-tool="move"]').click();
   const box = await page.locator('#objects [data-id="rect-0"]').boundingBox();
   assert.ok(box);
@@ -627,4 +631,37 @@ test("a running job without its original plan is not replaced with the current d
   await page.locator('[data-action="preview-machine"]').evaluate((button) => button.click());
   await page.waitForFunction(() => /não está disponível|unavailable/i.test(document.querySelector("#notice-log-text").value));
   assert.equal(await page.locator("#machine-preview-dialog").isVisible(), false);
+});
+
+test("transform group reveals its modes, keeps M/S/R/W shortcuts and hides them for other tools", { timeout: 30_000 }, async (t) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+  await page.goto(server.url, { waitUntil: "load" });
+  const group = page.locator('#action-toolbar [data-tool-group="transform"]');
+  const modes = page.locator("#action-toolbar .transform-modes");
+  const activeTool = () => page.locator("#action-toolbar").getAttribute("data-active-tool");
+  assert.equal(await modes.isVisible(), false);
+  assert.equal(await group.getAttribute("aria-pressed"), "false");
+
+  await group.click();
+  assert.equal(await modes.isVisible(), true);
+  assert.equal(await group.getAttribute("aria-pressed"), "true");
+  assert.equal(await activeTool(), "move");
+
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("r");
+  assert.equal(await activeTool(), "rotate");
+  assert.equal(await page.locator('#action-toolbar .transform-modes [data-tool="rotate"]').getAttribute("aria-pressed"), "true");
+  assert.equal(await modes.isVisible(), true);
+
+  await page.keyboard.press("w");
+  assert.equal(await activeTool(), "warp");
+  assert.equal(await group.getAttribute("aria-pressed"), "true");
+
+  await page.locator('#action-toolbar [data-tool="select"]').click();
+  assert.equal(await activeTool(), "select");
+  assert.equal(await modes.isVisible(), false);
+  assert.equal(await group.getAttribute("aria-pressed"), "false");
 });

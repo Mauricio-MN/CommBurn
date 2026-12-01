@@ -293,6 +293,7 @@ export class RasterPreview {
   }
 
   finish({ cancelled = false } = {}) {
+    this.restoreScale();
     const move = this.move;
     this.move = null;
     if (!move) return false;
@@ -305,6 +306,35 @@ export class RasterPreview {
       else node.removeAttribute("transform");
     });
     return !cancelled && move.nodes.length > 0;
+  }
+
+  // Sets each selected node's transform during a drag; transformFor(id, baseTransform) returns the string, or '' to clear it.
+  previewNodeTransforms(ids, transformFor) {
+    if (this.move) this.finish({ cancelled: true });
+    if (!this.scale) {
+      const nodes = selectionRuns(this.objects.children, ids).flat();
+      this.scale = { nodes, transforms: nodes.map((node) => node.getAttribute("transform") ?? "") };
+    }
+    this.scale.nodes.forEach((node, index) => {
+      const value = transformFor(node.dataset.id, this.scale.transforms[index]);
+      if (value) node.setAttribute("transform", value);
+      else node.removeAttribute("transform");
+    });
+  }
+
+  // Applies one affine matrix ({ a, d, e, f }) to the selected nodes, so a size drag does not rebuild the document.
+  previewMatrix(ids, { a, d, e, f }) {
+    this.previewNodeTransforms(ids, (_id, base) => `matrix(${a} 0 0 ${d} ${e} ${f})${base ? ` ${base}` : ""}`);
+  }
+
+  restoreScale() {
+    if (!this.scale) return;
+    this.scale.nodes.forEach((node, index) => {
+      const base = this.scale.transforms[index];
+      if (base) node.setAttribute("transform", base);
+      else node.removeAttribute("transform");
+    });
+    this.scale = null;
   }
 
   reset() {

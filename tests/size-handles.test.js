@@ -110,6 +110,7 @@ test("dragging a handle resizes the selection and commits once; Shift frees the 
       { shiftKey: true, expected: { xMm: 10, yMm: 20, widthMm: 40, heightMm: 50 } }
     ]) {
       const updates = [];
+      const previews = [];
       let commits = 0;
       const element = { id: "box", type: "rect", xMm: 10, yMm: 20, widthMm: 20, heightMm: 40, layerId: "layer" };
       const handlers = new Map();
@@ -124,6 +125,8 @@ test("dragging a handle resizes the selection and commits once; Shift frees the 
         getTool: () => "size",
         getDocument: () => ({ elements: [element], layers: [{ id: "layer", locked: false }] }),
         getSelectedIds: () => ["box"],
+        previewMatrix: (ids, matrix) => { previews.push({ ids, matrix }); },
+        clearMovePreview() {},
         updateMany: (changes) => { updates.push(changes); },
         notify() {},
         commit: () => { commits += 1; }
@@ -140,6 +143,7 @@ test("dragging a handle resizes the selection and commits once; Shift frees the 
       controller.onPointerDown(event(30, 60));
       controller.onPointerMove(event(50, 70));
       controller.onPointerUp(event(50, 70));
+      assert.ok(previews.length >= 1 && previews.every((preview) => preview.ids.join() === "box"));
       assert.equal(updates.length, 1);
       assert.deepEqual(updates[0], [{ id: "box", patch: expected }]);
       assert.equal(commits, 1);
@@ -190,4 +194,58 @@ test("the editor draws the handle layer, creates stretching images and stretches
   const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
   assert.match(css, /\.size-grip \{/);
   assert.match(css, /data-size-handle="ne"\], \.artboard \[data-size-handle="sw"\] \{ cursor: nesw-resize/);
+});
+
+test("rotating an object previews its transform and updates the document once on release", () => {
+  globalThis.requestAnimationFrame = (callback) => { callback(0); return 1; };
+  globalThis.cancelAnimationFrame = () => {};
+  try {
+    const previews = [];
+    const updates = [];
+    let commits = 0;
+    let clears = 0;
+    const element = { id: "box", type: "rect", xMm: 0, yMm: 0, widthMm: 10, heightMm: 10, rotationDeg: 0, layerId: "layer" };
+    const handlers = new Map();
+    const svg = {
+      querySelector: () => ({}),
+      addEventListener: (name, handler) => handlers.set(name, handler),
+      createSVGPoint: () => ({ x: 0, y: 0, matrixTransform() { return { x: this.x, y: this.y }; } }),
+      getScreenCTM: () => ({ inverse: () => ({}) }),
+      setPointerCapture() {}
+    };
+    const controller = new CanvasController(svg, {
+      getTool: () => "rotate",
+      getDocument: () => ({ elements: [element], layers: [{ id: "layer", locked: false }] }),
+      getSelectedIds: () => ["box"],
+      select() {},
+      notify() {},
+      previewElement: (id, patch) => { previews.push({ id, patch }); },
+      clearMovePreview: () => { clears += 1; },
+      update: (id, patch) => { updates.push({ id, patch }); },
+      commit: () => { commits += 1; }
+    });
+    const event = (clientX, clientY) => ({
+      button: 0,
+      pointerId: 1,
+      clientX,
+      clientY,
+      shiftKey: false,
+      target: { closest: (selector) => (selector === "[data-id]" ? { dataset: { id: "box" } } : null) },
+      preventDefault() {}
+    });
+    controller.onPointerDown(event(10, 5));
+    controller.onPointerMove(event(5, 10));
+    assert.ok(previews.length >= 1);
+    assert.equal(previews.at(-1).id, "box");
+    assert.ok(Math.abs(previews.at(-1).patch.rotationDeg - 90) < 1e-9);
+    assert.equal(updates.length, 0);
+    controller.onPointerUp(event(5, 10));
+    assert.equal(updates.length, 1);
+    assert.ok(Math.abs(updates[0].patch.rotationDeg - 90) < 1e-9);
+    assert.equal(clears, 1);
+    assert.equal(commits, 1);
+  } finally {
+    delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
+  }
 });
