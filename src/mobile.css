@@ -3,8 +3,6 @@
 
 @media (max-width: 620px), (hover: none) and (pointer: coarse) {
   .tool-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .tool-button[data-tool="transform"] { display: none; }
-  .tool-button[data-tool="move"], .tool-button[data-tool="size"], .tool-button[data-tool="rotate"] { display: grid; }
 
   :root {
     --mobile-accent: #ef9b35;
@@ -267,6 +265,11 @@
   .sidebar-nav a { flex: 0 0 auto; min-height: 36px; display: inline-flex; align-items: center; padding: 6px 12px; font-size: 13px; }
   .sidebar .panel { padding: 12px; }
   .tool-button { font-size: 10px; }
+}
+
+@media (max-width: 620px) {
+  .tool-button[data-tool="transform"] { display: none; }
+  .tool-button[data-tool="move"], .tool-button[data-tool="size"], .tool-button[data-tool="rotate"] { display: grid; }
 }
 
 .mobile-panels-toggle, .mobile-more-slot { display: none; }
