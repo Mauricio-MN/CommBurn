@@ -44,6 +44,8 @@ O envio direto é experimental e suporta somente firmware compatível com o prot
 
 Ao parar um trabalho, o programa aguarda o feed hold terminar, envia o reset GRBL e só libera outro trabalho após a controladora informar `Idle`. Se não houver confirmação ou houver alarme, verifique a máquina e reconecte antes de tentar novamente. A parada pelo software também não substitui a parada de emergência física.
 
+O movimento manual usa passos métricos de 0,1, 1, 10 ou 100 mm e avanço inicial de 500 mm/min. X, Y e Z só aparecem quando a controladora informa tanto o curso (`$130`–`$132`) quanto a velocidade máxima (`$110`–`$112`) daquele eixo; o avanço solicitado não pode exceder esse limite. Cada movimento exige a checklist de segurança e usa o jog incremental do GRBL. Durante um trabalho é possível criar e alternar abas: o trabalho já enviado continua com o documento capturado no início, e fechar abas permanece bloqueado até ele terminar.
+
 Em “Posição atual do laser”, o ponto escolhido do desenho fica na posição física da cabeça: o G-code usa `G91` para deslocamentos relativos e volta a `G90` ao final, sem alterar o zero do controlador. O CommBurn não consulta a posição para isso; verifique manualmente se toda a trajetória cabe na máquina a partir da posição escolhida.
 
 Na escolha de potência, M4 usa o ajuste dinâmico do firmware e o envio real exige leitura bem-sucedida de `$32=1`; o simulador e a exportação offline não verificam uma controladora real. M3 usa potência constante e pode deixar o laser ligado mesmo parado. Confira o firmware e as proteções físicas antes de usar qualquer modo. O CommBurn não modifica `$32`.

@@ -13,7 +13,9 @@ const host = "127.0.0.1";
 const portNumber = Number(process.env.PORT ?? 4173);
 let connection = null;
 let activeJob = false;
+let activeJog = false;
 let jobTask = null;
+let jogTask = null;
 let connectionCleanup = null;
 let jobStatus = { state: "idle", completed: 0, total: 0, error: null };
 // Job bodies carry embedded raster data for fills, so they need more room than other requests.
@@ -278,6 +280,7 @@ function createGrblConnection(serialPort) {
       const task = jobTask;
       connectionCleanup = (async () => {
         if (task) await task;
+        if (jogTask) await jogTask;
         await current.close();
       })().catch((error) => console.error(`Unable to release disconnected controller: ${error.message}`))
         .finally(() => { connectionCleanup = null; });
@@ -374,6 +377,7 @@ async function handleApi(request, response, url) {
         connected: Boolean(connection),
         simulated: Boolean(connection?.isSimulation),
         busy: activeJob,
+        jogging: activeJog,
         resetFailed: Boolean(connection?.resetFailed),
         settings: connection?.settings ?? null,
         jobStatus
@@ -441,7 +445,7 @@ async function handleApi(request, response, url) {
     }
     if (request.method === "POST" && url.pathname === "/api/disconnect") {
       if (!connection) throw new Error("No controller is connected");
-      if (activeJob) throw new Error("Stop the running job before disconnecting");
+      if (activeJob || activeJog) throw new Error("Stop machine motion before disconnecting");
       const current = connection;
       await current.close();
       connection = null;
@@ -451,7 +455,7 @@ async function handleApi(request, response, url) {
     if (request.method === "POST" && url.pathname === "/api/settings") {
       if (!connection) throw new Error("Conecte uma controladora GRBL para consultar as configurações.");
       if (connection.isSimulation) throw new Error("O simulador não tem configurações de uma máquina real.");
-      if (activeJob) throw new Error("Não é possível consultar configurações durante o envio de um trabalho.");
+      if (activeJob || activeJog) throw new Error("Não é possível consultar configurações durante um movimento da máquina.");
       const { settings, settingsError } = await queryControllerSettings(connection);
       sendJson(response, 200, { settings, settingsError });
       return;
@@ -478,13 +482,13 @@ async function handleApi(request, response, url) {
     }
     if (request.method === "GET" && url.pathname === "/api/position") {
       if (!connection) throw new Error("Conecte uma controladora GRBL para ler a posição.");
-      if (activeJob) throw new Error("Não é possível ler a posição durante o envio de um trabalho.");
+      if (activeJob || activeJog) throw new Error("Não é possível ler a posição durante um movimento da máquina.");
       sendJson(response, 200, await connection.readPosition());
       return;
     }
     if (request.method === "POST" && url.pathname === "/api/set-zero") {
       if (!connection) throw new Error("Conecte uma controladora GRBL para definir o zero.");
-      if (activeJob) throw new Error("Não é possível definir o zero durante o envio de um trabalho.");
+      if (activeJob || activeJog) throw new Error("Não é possível definir o zero durante um movimento da máquina.");
       const input = await readJson(request);
       const slot = input.slot ?? 1;
       await connection.setZeroHere(slot);
@@ -493,11 +497,27 @@ async function handleApi(request, response, url) {
     }
     if (request.method === "POST" && url.pathname === "/api/home") {
       if (!connection) throw new Error("Conecte uma controladora GRBL para fazer o homing.");
-      if (activeJob) throw new Error("Não é possível fazer homing durante o envio de um trabalho.");
+      if (activeJob || activeJog) throw new Error("Não é possível fazer homing durante um movimento da máquina.");
       const input = await readJson(request);
       if (input.confirmed !== true) throw new Error("Confirme que a máquina pode se mover até os fins de curso antes do homing.");
       await connection.home();
       sendJson(response, 200, { homed: true });
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/jog") {
+      if (!connection) throw new Error("Connect to a GRBL-compatible controller first");
+      if (activeJob || activeJog) throw new Error("Manual movement is unavailable while machine motion is active");
+      const input = await readJson(request);
+      if (input.safetyConfirmed !== true) throw new Error("Confirm the machine safety checklist before manual movement");
+      activeJog = true;
+      jogTask = connection.jog(input.axis, input.distanceMm, input.feedMmPerMinute);
+      try {
+        await jogTask;
+        sendJson(response, 200, { completed: true });
+      } finally {
+        activeJog = false;
+        jogTask = null;
+      }
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/job-status") {
@@ -508,7 +528,7 @@ async function handleApi(request, response, url) {
     }
     if (request.method === "POST" && url.pathname === "/api/job") {
       if (!connection) throw new Error("Connect to a GRBL-compatible controller first");
-      if (activeJob) throw new Error("A machine job is already running");
+      if (activeJob || activeJog) throw new Error("Machine motion is already running");
       const input = await readJson(request, jobBodySizeLimit);
       if (!connection) throw new Error("Connect to a GRBL-compatible controller first");
       if (activeJob) throw new Error("A machine job is already running");

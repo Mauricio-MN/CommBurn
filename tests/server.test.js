@@ -72,6 +72,7 @@ test("server can be started on an ephemeral port and closed by an embedding app"
     connected: false,
     simulated: false,
     busy: false,
+    jogging: false,
     resetFailed: false,
     settings: null,
     jobStatus: { state: "idle", completed: 0, total: 0, error: null }
@@ -81,6 +82,76 @@ test("server can be started on an ephemeral port and closed by an embedding app"
   const settingsResponse = await fetch(`${runningServer.url}/api/settings`, { method: "POST" });
   assert.equal(settingsResponse.status, 400);
   assert.match((await settingsResponse.json()).error, /Conecte uma controladora GRBL/);
+});
+
+test("manual jog is guarded by safety confirmation and excludes concurrent controller actions", async (context) => {
+  class JogSerialPort extends EventEmitter {
+    isOpen = false;
+    writes = [];
+
+    open(callback) {
+      this.isOpen = true;
+      callback(null);
+    }
+
+    write(data) {
+      this.writes.push(data);
+      if (data === "$$\n") {
+        setImmediate(() => this.emit("data", Buffer.from("$30=1000\r\n$32=0\r\n$110=600\r\n$111=700\r\n$130=300\r\n$131=200\r\nok\r\n")));
+      } else if (data === "?") {
+        setImmediate(() => this.emit("data", Buffer.from("<Idle|MPos:0,0,0>\r\n")));
+      } else if (data.endsWith("\n")) {
+        setImmediate(() => this.emit("data", Buffer.from("ok\r\n")));
+      }
+    }
+
+    drain(callback) {
+      callback(null);
+    }
+
+    close(callback) {
+      this.isOpen = false;
+      callback(null);
+    }
+  }
+
+  const serialPorts = [];
+  const runningServer = await startServer({
+    port: 0,
+    serialPortFactory: () => {
+      const port = new JogSerialPort();
+      serialPorts.push(port);
+      return port;
+    }
+  });
+  context.after(() => runningServer.close());
+  const request = async (path, body) => {
+    const response = await fetch(`${runningServer.url}${path}`, body === undefined ? {} : {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    return { status: response.status, body: await response.json() };
+  };
+
+  await request("/api/connect", { path: "mock", baudRate: 115200 });
+  const unsafe = await request("/api/jog", {
+    axis: "X", distanceMm: 10, feedMmPerMinute: 500, safetyConfirmed: false
+  });
+  assert.equal(unsafe.status, 400);
+  assert.match(unsafe.body.error, /safety checklist/);
+
+  const jogPromise = request("/api/jog", {
+    axis: "X", distanceMm: 10, feedMmPerMinute: 500, safetyConfirmed: true
+  });
+  const status = await request("/api/connection-status");
+  assert.equal(status.body.jogging, true);
+  const settings = await request("/api/settings", {});
+  assert.equal(settings.status, 400);
+  assert.match(settings.body.error, /movimento/i);
+  assert.deepEqual(await jogPromise, { status: 200, body: { completed: true } });
+  assert.ok(serialPorts[0].writes.includes("$J=G91 G21 X10 F500\n"));
+  await request("/api/disconnect", {});
 });
 
 test("a stopped simulated job releases the controller for another job and a fresh port search", async (context) => {

@@ -20,7 +20,7 @@ import { getInspectorSections } from "./ui/inspector-state.js";
 import { ADJUSTABLE_PROPERTIES, computeAdjustedUpdates } from "./core/property-adjust.js";
 import { loadDesktopPlugins } from "./ui/plugins.js";
 import { createNativeMachineApi, isNativeApp } from "./machine/native-machine.js";
-import { machineAreaFromSettings } from "./machine/grbl.js";
+import { availableJogAxes, machineAreaFromSettings } from "./machine/grbl.js";
 import { estimateJobTime, usableMotionSettings } from "./machine/job-time.js";
 import { translateDom } from "./ui/dom-i18n.js";
 import { clampZoom, scrollDeltaToKeepAnchor, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, zoomByFactor, zoomPercent } from "./ui/zoom.js";
@@ -234,6 +234,8 @@ const disconnectButton = byId("disconnect-machine");
 const simulateMachineButton = byId("simulate-machine");
 const startMachineButton = byId("start-machine-job");
 const machineJobControlButtons = [...document.querySelectorAll("[data-machine-job-control]")];
+const machineJogButtons = [...document.querySelectorAll("[data-jog-axis]")];
+const machineJogFeed = byId("machine-jog-feed");
 const MACHINE_POLL_INTERVAL_MS = 100;
 const JOB_STOPPED_MESSAGE = "Job stopped; controller was reset";
 const machineState = byId("machine-state");
@@ -260,6 +262,7 @@ let noticeTimer;
 let machineConnected = false;
 let machineSimulation = false;
 let machineBusy = false;
+let machineJogPending = false;
 let machineResetFailed = false;
 // Text objects whose font is not installed here; they block sending until the font is changed.
 let missingFontElementIds = new Set();
@@ -383,20 +386,48 @@ window.addEventListener("beforeunload", (event) => {
   event.returnValue = "";
 });
 
-function formatMm(value) {
-  return `${Number(value.toFixed(1))}`;
+function niceMetricInterval(pixelsPerMm, minimumPixels, maximumMm = Infinity) {
+  for (let exponent = -6; exponent <= 6; exponent += 1) {
+    const scale = 10 ** exponent;
+    for (const factor of [1, 2, 5]) {
+      const interval = factor * scale;
+      if (interval <= maximumMm && interval * pixelsPerMm >= minimumPixels) return interval;
+    }
+  }
+  return maximumMm;
+}
+
+function formatRulerValue(valueMm, intervalMm) {
+  const decimals = Math.max(0, Math.min(6, -Math.floor(Math.log10(intervalMm))));
+  return Number(valueMm.toFixed(decimals));
 }
 
 // Labels read machine coordinates: when machine zero sits on the far edge, the ruler counts back from it.
-function renderRuler(container, lengthMm, vertical = false, zeroAtEnd = false) {
+function renderRuler(container, lengthMm, pixelsPerMm, vertical = false, zeroAtEnd = false) {
   container.replaceChildren();
-  for (let index = 0; index <= 4; index += 1) {
+  const majorIntervalMm = niceMetricInterval(pixelsPerMm, 60);
+  const minorIntervalMm = majorIntervalMm / 5;
+  const lastTick = Math.floor(lengthMm / minorIntervalMm + 1e-8);
+  const lastMajorTick = Math.floor(lengthMm / majorIntervalMm + 1e-8);
+  for (let index = 0; index <= lastTick; index += 1) {
+    const positionMm = index * minorIntervalMm;
+    const isMajor = index % 5 === 0;
+    const atEnd = Math.abs(positionMm - lengthMm) < 1e-6;
     const mark = document.createElement("span");
-    mark.className = "ruler-mark";
-    const valueMm = zeroAtEnd ? lengthMm * (4 - index) / 4 : lengthMm * index / 4;
-    mark.textContent = formatMm(valueMm) + (index === 4 ? " mm" : "");
-    mark.style[vertical ? "top" : "left"] = `${index * 25}%`;
+    mark.className = `ruler-mark${isMajor ? " is-major" : " is-minor"}${index === 0 ? " is-start" : ""}${atEnd ? " is-end" : ""}`;
+    if (isMajor) {
+      const coordinateMm = zeroAtEnd ? lengthMm - positionMm : positionMm;
+      mark.textContent = String(formatRulerValue(coordinateMm, majorIntervalMm))
+        + (index === lastMajorTick ? " mm" : "");
+    }
+    mark.style[vertical ? "top" : "left"] = `${positionMm / lengthMm * 100}%`;
     container.append(mark);
+  }
+  if (Math.abs(lastTick * minorIntervalMm - lengthMm) >= 1e-6) {
+    const endMark = document.createElement("span");
+    endMark.className = "ruler-mark is-minor is-end";
+    endMark.style[vertical ? "top" : "left"] = "100%";
+    container.append(endMark);
   }
 }
 
@@ -418,23 +449,40 @@ function resizeBoard(widthMm = currentDocument.widthMm, heightMm = currentDocume
   const drawingWidth = Math.min(1100, availableWidth - boardReserve.drawingInset, availableHeight * ratio) * viewZoom;
   boardFrame.style.width = `${Math.max(0, drawingWidth) + 42}px`;
   boardFrame.style.setProperty("--doc-ratio", `${widthMm} / ${heightMm}`);
+  const pixelsPerMm = Math.max(0.01, artboard.clientWidth / widthMm);
+  const frame = machineFrame(currentDocument);
+  renderRuler(byId("ruler-x"), widthMm, pixelsPerMm, false, frame.originMm.xMm !== 0);
+  renderRuler(byId("ruler-y"), heightMm, pixelsPerMm, true, frame.originMm.yMm !== 0);
   drawSizeHandles();
-  updateGridBackground();
+  updateEditorGrid();
+  refreshCachedJobMarkers();
 }
 
-// The grid is painted on the stage behind the drawing, so its lines run from the rulers across the whole workspace.
-// Lines are placed in stage content coordinates so they stay aligned with the artboard while zooming and scrolling.
-function updateGridBackground() {
-  if (!gridEnabled) return;
-  const artboardBox = artboard.getBoundingClientRect();
-  const stageBox = stage.getBoundingClientRect();
-  const stepPx = GRID_MM * (artboardBox.width / currentDocument.widthMm);
-  const originX = artboardBox.left - stageBox.left - stage.clientLeft + stage.scrollLeft;
-  const originY = artboardBox.top - stageBox.top - stage.clientTop + stage.scrollTop;
-  const wrap = (value) => ((value % stepPx) + stepPx) % stepPx;
-  stage.style.setProperty("--grid-step", `${stepPx}px`);
-  stage.style.setProperty("--grid-x", `${wrap(originX)}px`);
-  stage.style.setProperty("--grid-y", `${wrap(originY)}px`);
+function updateEditorGrid() {
+  const grid = byId("editor-grid");
+  grid.replaceChildren();
+  if (!gridEnabled) {
+    delete grid.dataset.stepMm;
+    return;
+  }
+  const { widthMm, heightMm } = currentDocument;
+  const pixelsPerMm = artboard.clientWidth / widthMm;
+  const stepMm = niceMetricInterval(pixelsPerMm, 28, GRID_MM);
+  grid.dataset.stepMm = String(stepMm);
+  const addLine = (x1, y1, x2, y2, positionMm) => {
+    const line = document.createElementNS(SVG_NS, "line");
+    line.setAttribute("x1", String(x1));
+    line.setAttribute("y1", String(y1));
+    line.setAttribute("x2", String(x2));
+    line.setAttribute("y2", String(y2));
+    line.classList.add("editor-grid-line");
+    if (Math.abs(positionMm / GRID_MM - Math.round(positionMm / GRID_MM)) < 1e-6) {
+      line.classList.add("is-major");
+    }
+    grid.append(line);
+  };
+  for (let x = stepMm; x < widthMm; x += stepMm) addLine(x, 0, x, heightMm, x);
+  for (let y = stepMm; y < heightMm; y += stepMm) addLine(0, y, widthMm, y, y);
 }
 
 // Transform and size tools show a box with grab handles around the selection.
@@ -688,8 +736,7 @@ toolsSheetScrim.addEventListener("click", () => setToolsSheetOpen(false));
 gridButton.addEventListener("click", () => {
   gridEnabled = !gridEnabled;
   gridButton.setAttribute("aria-pressed", String(gridEnabled));
-  stage.classList.toggle("is-grid", gridEnabled);
-  updateGridBackground();
+  updateEditorGrid();
 });
 
 function previewMoveSelection(ids, dxMm, dyMm) {
@@ -811,12 +858,12 @@ function updateMachineControls() {
     && enabledLayers.length > 0;
   connectButton.disabled = machineConnected;
   simulateMachineButton.disabled = machineConnected;
-  disconnectButton.disabled = !machineConnected || machineBusy;
+  disconnectButton.disabled = !machineConnected || machineBusy || machineJogPending;
   serialPathInput.disabled = machineConnected;
   byId("discovered-ports").disabled = machineConnected;
   byId("baud-rate").disabled = machineConnected;
-  byId("read-machine-settings").disabled = !machineConnected || machineSimulation || machineBusy;
-  byId("read-machine-area").disabled = !machineConnected || machineSimulation || machineBusy;
+  byId("read-machine-settings").disabled = !machineConnected || machineSimulation || machineBusy || machineJogPending;
+  byId("read-machine-area").disabled = !machineConnected || machineSimulation || machineBusy || machineJogPending;
   byId("machine-safety-check").hidden = machineSimulation;
   const fontBlocked = missingFontElementIds.size > 0;
   const dynamicPower = byId("laser-power-mode").value === "M4";
@@ -844,7 +891,19 @@ function updateMachineControls() {
   for (const button of machineJobControlButtons) button.disabled = !jobEnabled[button.dataset.machineJobControl];
   byId("preview-machine-job").disabled = machineBusy && !machineSimulationLive;
   byId("preview-machine-job").textContent = i18n.t(machineBusy && machineSimulationLive ? "ui.machine.returnToJob" : "ui.machine.preview");
-  for (const id of ["read-position", "set-zero", "home-machine"]) byId(id).disabled = !machineConnected || machineBusy;
+  for (const id of ["read-position", "set-zero", "home-machine"]) {
+    byId(id).disabled = !machineConnected || machineBusy || machineJogPending;
+  }
+  const jogAxes = new Set(controllerJogAxes.map(({ axis }) => axis));
+  const canJog = machineConnected && !machineSimulation && !machineBusy && !machineJogPending && !machineResetFailed && safetyCheckbox.checked;
+  byId("machine-jog-panel").hidden = !machineConnected || machineSimulation || jogAxes.size === 0;
+  byId("machine-jog-pad").hidden = !jogAxes.has("X") && !jogAxes.has("Y");
+  byId("machine-jog-z").hidden = !jogAxes.has("Z");
+  machineJogFeed.disabled = !machineConnected || machineSimulation || machineBusy || machineJogPending || jogAxes.size === 0;
+  for (const button of machineJogButtons) {
+    button.hidden = !jogAxes.has(button.dataset.jogAxis);
+    button.disabled = !canJog || button.hidden;
+  }
 }
 
 function renderSelectionStatus() {
@@ -865,6 +924,7 @@ function renderActiveToolStatus() {
 
 let controllerLaserMode = null;
 let controllerMotionSettings = null;
+let controllerJogAxes = [];
 
 function controllerJobSettings() {
   return { laserPowerMode: byId("laser-power-mode").value };
@@ -874,6 +934,7 @@ function applyControllerSettings(settings) {
   const maxSpindleSpeed = settings?.$30;
   controllerLaserMode = settings?.$32 === 0 || settings?.$32 === 1 ? settings.$32 : null;
   controllerMotionSettings = usableMotionSettings(settings) ? settings : null;
+  controllerJogAxes = availableJogAxes(settings);
   const rapidLimits = [settings?.$110, settings?.$111].filter((value) => typeof value === "number" && value > 0);
   setPlaybackRapidMmPerMinute(rapidLimits.length === 2 ? Math.min(...rapidLimits) : null);
   if (typeof maxSpindleSpeed !== "number" || !Number.isFinite(maxSpindleSpeed) || maxSpindleSpeed <= 0) return false;
@@ -914,6 +975,7 @@ async function restoreMachineConnection() {
     machineConnected = state.connected;
     machineSimulation = state.simulated;
     machineBusy = state.busy;
+    machineJogPending = Boolean(state.jogging);
     machineResetFailed = Boolean(state.resetFailed);
     if (machineBusy) {
       setMachineState(machineSimulation ? "ui.machine.simulationRunning" : "ui.machine.jobRunning", {
@@ -1037,6 +1099,8 @@ async function pollMachineConnection() {
       machineConnected = false;
       machineSimulation = false;
       machineResetFailed = false;
+      machineJogPending = false;
+      controllerJogAxes = [];
       controllerLaserMode = null;
       controllerMotionSettings = null;
       setPlaybackRapidMmPerMinute(null);
@@ -1095,6 +1159,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 let jobMarkersTimer = null;
 let jobMarkersRequest = 0;
+let cachedJobMarkers = null;
 
 // Planning the job is heavier than drawing, so markers are refreshed shortly after edits settle.
 function renderJobMarkers(documentModel) {
@@ -1138,16 +1203,25 @@ function visualReference(documentModel) {
 function drawJobMarkers(documentModel) {
   const request = ++jobMarkersRequest;
   if (!byId("show-job-markers").checked) {
+    cachedJobMarkers = null;
     byId("job-markers").replaceChildren();
     return;
   }
+  cachedJobMarkers = null;
   // Images must be decoded for this document first, or the planner rejects them and the markers lose Start and End.
   prepareRasters(documentModel)
     .then((rasters) => requestJobReference(documentModel, rasters))
     .then(({ failed, reference }) => {
       if (request !== jobMarkersRequest) return;
-      keepScrollPositions(() => paintJobMarkers(documentModel, failed ? visualReference(documentModel) : reference));
+      const resolvedReference = failed ? visualReference(documentModel) : reference;
+      cachedJobMarkers = { documentModel, reference: resolvedReference };
+      keepScrollPositions(() => paintJobMarkers(documentModel, resolvedReference));
     });
+}
+
+function refreshCachedJobMarkers() {
+  if (!cachedJobMarkers || cachedJobMarkers.documentModel !== currentDocument) return;
+  keepScrollPositions(() => paintJobMarkers(cachedJobMarkers.documentModel, cachedJobMarkers.reference));
 }
 
 let jobReferenceWorker = null;
@@ -1204,7 +1278,12 @@ function paintJobMarkers(documentModel, reference) {
   layer.replaceChildren();
   layer.style.opacity = "0.7";
   if (!reference) return;
-  const size = Math.max(2, Math.max(documentModel.widthMm, documentModel.heightMm) / 50);
+  const matrix = artboard.getScreenCTM();
+  const pixelsPerMm = matrix
+    ? Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d))
+    : 0;
+  if (!(pixelsPerMm > 0)) return;
+  const size = 10 / pixelsPerMm;
   const make = (name, attributes, text) => {
     const node = document.createElementNS(SVG_NS, name);
     for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
@@ -1285,9 +1364,6 @@ function renderPreview() {
     clipRect.setAttribute("width", String(widthMm));
     clipRect.setAttribute("height", String(heightMm));
     objects.setAttribute("clip-path", "url(#artboard-object-clip)");
-    const frame = machineFrame(currentDocument);
-    renderRuler(byId("ruler-x"), widthMm, false, frame.originMm.xMm !== 0);
-    renderRuler(byId("ruler-y"), heightMm, true, frame.originMm.yMm !== 0);
     resizeBoard(widthMm, heightMm);
     byId("canvas-size").textContent = `${widthMm} × ${heightMm} mm`;
 
@@ -3308,16 +3384,16 @@ function applyDocumentTabState(state) {
   renderLayers();
 }
 
-function documentTabsBusy() {
-  if (machineBusy || presentationActive) {
-    showNotice("Aguarde o trabalho da máquina terminar antes de trocar de aba.");
+function documentTabsBusy({ allowMachineBusy = false } = {}) {
+  if ((!allowMachineBusy && machineBusy) || presentationActive) {
+    showNotice(i18n.t("ui.tabs.busy"));
     return true;
   }
   return false;
 }
 
 function switchDocumentTab(id) {
-  if (id === activeDocumentTabId || documentTabsBusy()) return;
+  if (id === activeDocumentTabId || documentTabsBusy({ allowMachineBusy: true })) return;
   const target = documentTabs.find((tab) => tab.id === id);
   documentTabs.find((tab) => tab.id === activeDocumentTabId).state = captureDocumentTabState();
   activeDocumentTabId = id;
@@ -3326,7 +3402,7 @@ function switchDocumentTab(id) {
 }
 
 function addDocumentTab() {
-  if (documentTabsBusy()) return;
+  if (documentTabsBusy({ allowMachineBusy: true })) return;
   documentTabs.find((tab) => tab.id === activeDocumentTabId).state = captureDocumentTabState();
   documentTabSequence += 1;
   documentTabs.push({ id: `tab-${documentTabSequence}`, state: null });
@@ -3764,6 +3840,7 @@ connectButton.addEventListener("click", async () => {
     });
     machineConnected = result.connected;
     machineSimulation = false;
+    machineJogPending = false;
     machineResetFailed = false;
     if (result.autoDetected) byId("baud-rate").value = String(result.baudRate);
     byId("machine-smax").value = "";
@@ -3806,6 +3883,8 @@ simulateMachineButton.addEventListener("click", async () => {
     machineConnected = result.connected;
     machineSimulation = result.simulated;
     controllerMotionSettings = null;
+    controllerJogAxes = [];
+    machineJogPending = false;
     machineResetFailed = false;
     setMachineState("ui.machine.simulatedConnected");
     updateMachineControls();
@@ -3820,8 +3899,10 @@ disconnectButton.addEventListener("click", async () => {
     machineConnected = false;
     machineSimulation = false;
     machineResetFailed = false;
+    machineJogPending = false;
     controllerLaserMode = null;
     controllerMotionSettings = null;
+    controllerJogAxes = [];
     setPlaybackRapidMmPerMinute(null);
     setMachineState("ui.machine.disconnected");
     updateMachineControls();
@@ -3831,6 +3912,47 @@ disconnectButton.addEventListener("click", async () => {
 });
 safetyCheckbox.addEventListener("change", updateMachineControls);
 byId("laser-power-mode").addEventListener("change", updateMachineControls);
+for (const button of machineJogButtons) button.addEventListener("click", async () => {
+  const axis = button.dataset.jogAxis;
+  const axisSettings = controllerJogAxes.find((candidate) => candidate.axis === axis);
+  const feedMmPerMinute = Number(machineJogFeed.value);
+  if (!axisSettings || !Number.isFinite(feedMmPerMinute) || feedMmPerMinute < 10) {
+    showNotice(i18n.t("ui.machine.jogFeedMinimum"));
+    return;
+  }
+  if (feedMmPerMinute > axisSettings.maxFeedMmPerMinute) {
+    showNotice(i18n.t("ui.machine.jogFeedLimit", {
+      axis,
+      max: axisSettings.maxFeedMmPerMinute.toFixed(1)
+    }));
+    return;
+  }
+  const distanceMm = Number(byId("machine-jog-step").value) * Number(button.dataset.jogDirection);
+  machineJogPending = true;
+  byId("machine-jog-status").textContent = i18n.t("ui.machine.jogMoving", {
+    axis,
+    distance: distanceMm.toFixed(1)
+  });
+  updateMachineControls();
+  try {
+    await machineApi("/api/jog", "POST", {
+      axis,
+      distanceMm,
+      feedMmPerMinute,
+      safetyConfirmed: safetyCheckbox.checked
+    });
+    byId("machine-jog-status").textContent = i18n.t("ui.machine.jogComplete", {
+      axis,
+      distance: distanceMm.toFixed(1)
+    });
+  } catch (error) {
+    byId("machine-jog-status").textContent = i18n.t("ui.machine.jogUnavailable");
+    showNotice(error);
+  } finally {
+    machineJogPending = false;
+    updateMachineControls();
+  }
+});
 // Placement options do not change the document, so only the markers are redrawn and the sidebar keeps its scroll.
 function refreshPlacement() {
   keepScrollPositions(() => {

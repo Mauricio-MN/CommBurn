@@ -63,7 +63,7 @@ Ao terminar, baixe `commburn-msix-vX.Y.Z-<canal>` na seção **Artifacts** da ex
 ## Android e instalador de teste
 
 - **Build Android test APK** roda `npm test`, gera os assets web, cria o projeto Android com Capacitor, aplica a versão de `package.json` como `versionName` e compila um APK de depuração. Não tem campo de versão: atualize o `package.json` antes.
-- **Windows test installer** roda os testes (incluindo os de navegador) e gera um instalador de teste com `npm run dist:test`. Ele inclui o plugin proprietário "Tema Escuro", conforme o README.
+- **Windows test installer** roda os testes (incluindo os de navegador) e gera um instalador de teste com `npm run dist:test`. Ele inclui o plugin proprietário "Tema Escuro", assim como o pacote MSIX.
 
 ## Comandos locais
 

@@ -37,6 +37,31 @@ test("native machine API lists USB ports and reports no connection", async () =>
   assert.equal(status.busy, false);
 });
 
+test("native machine jog reports active motion and blocks other axis operations", async () => {
+  const plugin = fakePlugin();
+  const writes = [];
+  plugin.write = async ({ data }) => {
+    writes.push(data);
+    if (data === "$$\n") {
+      queueMicrotask(() => plugin.emit("data", { data: "$30=1000\r\n$110=600\r\n$130=300\r\nok\r\n" }));
+    } else if (data === "?") {
+      queueMicrotask(() => plugin.emit("data", { data: "<Idle|MPos:0,0,0>\r\n" }));
+    } else if (data.endsWith("\n")) {
+      queueMicrotask(() => plugin.emit("data", { data: "ok\r\n" }));
+    }
+  };
+  const machine = createNativeMachineApi({ plugin });
+  await machine("/api/connect", "POST", { path: plugin.ports[0].path, baudRate: 115200 });
+  const jog = machine("/api/jog", "POST", {
+    axis: "X", distanceMm: 1, feedMmPerMinute: 500, safetyConfirmed: true
+  });
+  assert.equal((await machine("/api/connection-status")).jogging, true);
+  await assert.rejects(machine("/api/position"), /movimento/i);
+  assert.deepEqual(await jog, { completed: true });
+  assert.ok(writes.includes("$J=G91 G21 X1 F500\n"));
+  await machine("/api/disconnect", "POST");
+});
+
 test("native machine releases a disconnected port and can search and connect again", async () => {
   const plugin = fakePlugin();
   const machine = createNativeMachineApi({ plugin });

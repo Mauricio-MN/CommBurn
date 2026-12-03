@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { GrblConnection, machineAreaFromSettings, verifyDynamicLaserMode } from "../src/machine/grbl.js";
+import { availableJogAxes, GrblConnection, machineAreaFromSettings, verifyDynamicLaserMode } from "../src/machine/grbl.js";
 
 class MockSerialPort extends EventEmitter {
   writes = [];
@@ -77,6 +77,31 @@ test("GRBL settings query returns settings even when $30 is not present", async 
   const connection = new GrblConnection(serialPort, { acknowledgementTimeoutMs: 100 });
 
   assert.deepEqual(await connection.querySettings(), { "$31": 0 });
+});
+
+test("manual jog uses configured GRBL axes, metric increments, and per-axis speed limits", async () => {
+  const settings = { "$110": 1200, "$111": 900, "$112": 300, "$130": 300, "$131": 200, "$132": 50 };
+  assert.deepEqual(availableJogAxes(settings), [
+    { axis: "X", travelMm: 300, maxFeedMmPerMinute: 1200 },
+    { axis: "Y", travelMm: 200, maxFeedMmPerMinute: 900 },
+    { axis: "Z", travelMm: 50, maxFeedMmPerMinute: 300 }
+  ]);
+  assert.deepEqual(availableJogAxes({ "$130": 300 }), []);
+
+  const serialPort = new MockSerialPort();
+  const connection = new GrblConnection(serialPort, { acknowledgementTimeoutMs: 100 });
+  for (const [number, value] of Object.entries(settings)) {
+    connection.grblSettings.set(Number(number.slice(1)), value);
+  }
+  connection.cancelRequested = true;
+  connection.programEnded = true;
+  await connection.jog("x", -0.1, 500);
+  assert.equal(connection.cancelRequested, false);
+  assert.ok(serialPort.writes.includes("$J=G91 G21 X-0.1 F500\n"));
+  await assert.rejects(connection.jog("Z", 1, 301), /exceeds the configured maximum/);
+  await assert.rejects(connection.jog("A", 1, 100), /Jog axis must be X, Y, or Z/);
+  connection.resetFailed = true;
+  await assert.rejects(connection.jog("X", 1, 500), { code: "grbl.resetNotConfirmed" });
 });
 
 test("GRBL settings query rejects when the controller does not acknowledge the request", async () => {

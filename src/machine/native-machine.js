@@ -77,7 +77,9 @@ class NativeSerialPort {
 export function createNativeMachineApi({ plugin = globalThis.Capacitor?.Plugins?.UsbSerial } = {}) {
   let connection = null;
   let activeJob = false;
+  let activeJog = false;
   let jobTask = null;
+  let jogTask = null;
   let connectionCleanup = null;
   let jobStatus = { state: "idle", completed: 0, total: 0, error: null };
 
@@ -97,6 +99,7 @@ export function createNativeMachineApi({ plugin = globalThis.Capacitor?.Plugins?
         const task = jobTask;
         connectionCleanup = (async () => {
           if (task) await task;
+          if (jogTask) await jogTask;
           await current.close();
         })().catch((error) => console.error(`Unable to release disconnected controller: ${error.message}`))
           .finally(() => { connectionCleanup = null; });
@@ -136,7 +139,7 @@ export function createNativeMachineApi({ plugin = globalThis.Capacitor?.Plugins?
   async function connect(input) {
     if (connectionCleanup) await connectionCleanup;
     if (connection) throw new Error("Disconnect the current controller before connecting another");
-    if (activeJob) throw new Error("Wait for the previous job to stop before connecting");
+    if (activeJob || activeJog) throw new Error("Wait for machine motion to stop before connecting");
     if (typeof input.path !== "string" || !input.path) throw new TypeError("A serial port path is required");
     const detectBaud = input.baudRate === "auto";
     const baudRate = detectBaud ? baudCandidates[0] : Number(input.baudRate);
@@ -171,7 +174,7 @@ export function createNativeMachineApi({ plugin = globalThis.Capacitor?.Plugins?
 
   async function startJob(input) {
     if (!connection) throw new Error("Connect to a GRBL-compatible controller first");
-    if (activeJob) throw new Error("A machine job is already running");
+    if (activeJob || activeJog) throw new Error("Machine motion is already running");
     connection.assertReadyForJob();
     if (input.safetyConfirmed !== true) throw new Error("Confirm the laser safety checklist before sending a job");
     const gcode = renderGrblJob(input.document, input.settings);
@@ -205,7 +208,7 @@ export function createNativeMachineApi({ plugin = globalThis.Capacitor?.Plugins?
   }
 
   function requireIdle(message) {
-    if (activeJob) throw new Error(message);
+    if (activeJob || activeJog) throw new Error(message);
   }
 
   return async function machineRequest(path, method = "GET", body = {}) {
@@ -217,6 +220,7 @@ export function createNativeMachineApi({ plugin = globalThis.Capacitor?.Plugins?
           connected: Boolean(connection),
           simulated: false,
           busy: activeJob,
+          jogging: activeJog,
           resetFailed: Boolean(connection?.resetFailed),
           settings: connection?.settings ?? null,
           jobStatus
@@ -225,7 +229,7 @@ export function createNativeMachineApi({ plugin = globalThis.Capacitor?.Plugins?
         return connect(body);
       case "POST /api/disconnect": {
         if (!connection) throw new Error("No controller is connected");
-        if (activeJob) throw new Error("Stop the running job before disconnecting");
+        if (activeJob || activeJog) throw new Error("Stop machine motion before disconnecting");
         const current = connection;
         await current.close();
         connection = null;
@@ -233,7 +237,7 @@ export function createNativeMachineApi({ plugin = globalThis.Capacitor?.Plugins?
       }
       case "POST /api/settings": {
         const current = requireConnection("Conecte uma controladora GRBL para consultar as configurações.");
-        requireIdle("Não é possível consultar configurações durante o envio de um trabalho.");
+        requireIdle("Não é possível consultar configurações durante um movimento da máquina.");
         return queryControllerSettings(current);
       }
       case "POST /api/job":
@@ -256,21 +260,35 @@ export function createNativeMachineApi({ plugin = globalThis.Capacitor?.Plugins?
         connection.stopJob();
         return { stopRequested: true };
       case "GET /api/position":
-        requireIdle("Não é possível ler a posição durante o envio de um trabalho.");
+        requireIdle("Não é possível ler a posição durante um movimento da máquina.");
         return requireConnection("Conecte uma controladora GRBL para ler a posição.").readPosition();
       case "POST /api/set-zero": {
         const current = requireConnection("Conecte uma controladora GRBL para definir o zero.");
-        requireIdle("Não é possível definir o zero durante o envio de um trabalho.");
+        requireIdle("Não é possível definir o zero durante um movimento da máquina.");
         const slot = body.slot ?? 1;
         await current.setZeroHere(slot);
         return { zeroSet: true, slot };
       }
       case "POST /api/home": {
         const current = requireConnection("Conecte uma controladora GRBL para fazer o homing.");
-        requireIdle("Não é possível fazer homing durante o envio de um trabalho.");
+        requireIdle("Não é possível fazer homing durante um movimento da máquina.");
         if (body.confirmed !== true) throw new Error("Confirme que a máquina pode se mover até os fins de curso antes do homing.");
         await current.home();
         return { homed: true };
+      }
+      case "POST /api/jog": {
+        const current = requireConnection("Connect to a GRBL-compatible controller first");
+        requireIdle("Manual movement is unavailable while machine motion is active");
+        if (body.safetyConfirmed !== true) throw new Error("Confirm the machine safety checklist before manual movement");
+        activeJog = true;
+        jogTask = current.jog(body.axis, body.distanceMm, body.feedMmPerMinute);
+        try {
+          await jogTask;
+          return { completed: true };
+        } finally {
+          activeJog = false;
+          jogTask = null;
+        }
       }
       default:
         throw new Error(`Endpoint não disponível no aplicativo: ${method} ${path}`);

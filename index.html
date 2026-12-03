@@ -225,6 +225,41 @@
             <button class="button button-secondary" id="home-machine" type="button" disabled data-i18n="ui.machine.home">Levar ao início da máquina</button>
           </div>
           <p class="help-text" id="machine-position" role="status" data-i18n="ui.machine.positionUnknown">Posição da cabeça: não lida.</p>
+          <section class="machine-jog-panel" id="machine-jog-panel" aria-labelledby="machine-jog-title" hidden>
+            <h3 id="machine-jog-title" data-i18n="ui.machine.jogTitle">Movimento manual</h3>
+            <div class="machine-jog-settings">
+              <label class="field" data-i18n="ui.machine.jogStep">Passo
+                <select id="machine-jog-step">
+                  <option value="0.1">0,1 mm</option>
+                  <option value="1" selected>1 mm</option>
+                  <option value="10">10 mm</option>
+                  <option value="100">100 mm</option>
+                </select>
+              </label>
+              <label class="field" data-i18n="ui.machine.jogFeed">Avanço
+                <span class="input-with-unit"><input id="machine-jog-feed" type="number" min="10" step="10" value="500"><span>mm/min</span></span>
+              </label>
+            </div>
+            <div class="machine-jog-layout">
+              <div class="machine-jog-pad" id="machine-jog-pad" role="group" aria-label="Movimento XY" data-i18n-aria-label="ui.machine.jogXY">
+                <span aria-hidden="true"></span>
+                <button class="button button-secondary" type="button" data-jog-axis="Y" data-jog-direction="1" data-i18n-aria-label="ui.machine.jogYPositive">Y+</button>
+                <span aria-hidden="true"></span>
+                <button class="button button-secondary" type="button" data-jog-axis="X" data-jog-direction="-1" data-i18n-aria-label="ui.machine.jogXNegative">X−</button>
+                <span class="machine-jog-center" aria-hidden="true">⌖</span>
+                <button class="button button-secondary" type="button" data-jog-axis="X" data-jog-direction="1" data-i18n-aria-label="ui.machine.jogXPositive">X+</button>
+                <span aria-hidden="true"></span>
+                <button class="button button-secondary" type="button" data-jog-axis="Y" data-jog-direction="-1" data-i18n-aria-label="ui.machine.jogYNegative">Y−</button>
+                <span aria-hidden="true"></span>
+              </div>
+              <div class="machine-jog-z" id="machine-jog-z" data-jog-axis-panel="Z" hidden>
+                <span data-i18n="ui.machine.jogZ">Eixo Z</span>
+                <button class="button button-secondary" type="button" data-jog-axis="Z" data-jog-direction="1" data-i18n-aria-label="ui.machine.jogZPositive">Z+</button>
+                <button class="button button-secondary" type="button" data-jog-axis="Z" data-jog-direction="-1" data-i18n-aria-label="ui.machine.jogZNegative">Z−</button>
+              </div>
+            </div>
+            <p class="help-text" id="machine-jog-status" role="status" data-i18n="ui.machine.jogHelp">Um toque move o eixo pelo passo selecionado. Confira o sentido e mantenha a área livre; os eixos mostrados vêm das configurações GRBL.</p>
+          </section>
           <p class="help-text" data-i18n="ui.machine.positionHelp">Métodos opcionais e explícitos: “Definir zero aqui” grava a posição atual como X0 Y0 no sistema de coordenadas escolhido (G10 L20); “Homing” move a máquina até os fins de curso ($H) e exige confirmação; “Ler posição” só consulta, sem mover.</p>
           <p class="machine-state" id="machine-state" role="status" data-i18n="ui.machine.disconnected">Desconectado</p>
           <label class="safety-check" id="machine-safety-check"><input id="safety-confirmed" type="checkbox"><span data-i18n="ui.machine.safety">Confirme: área desimpedida, material correto, exaustão e proteção ocular adequadas. Sei que isto não substitui a parada de emergência física.</span></label>
@@ -251,7 +286,7 @@
           <div class="board-frame" id="board-frame" data-ui-module="canvas" data-extension-slot="canvas">
             <div class="ruler ruler-top" id="ruler-x" aria-hidden="true"></div>
             <div class="ruler ruler-left" id="ruler-y" aria-hidden="true"></div>
-            <svg id="artboard" class="artboard" role="img" aria-label="Área de trabalho vetorial" data-i18n-aria-label="ui.canvas.artboard"><g id="objects"></g><g id="job-markers" pointer-events="none"></g><g id="size-handles"></g><rect id="selection-marquee" class="selection-marquee" visibility="hidden" pointer-events="none"/></svg>
+            <svg id="artboard" class="artboard" role="img" aria-label="Área de trabalho vetorial" data-i18n-aria-label="ui.canvas.artboard"><g id="editor-grid" pointer-events="none"></g><g id="objects"></g><g id="job-markers" pointer-events="none"></g><g id="size-handles"></g><rect id="selection-marquee" class="selection-marquee" visibility="hidden" pointer-events="none"/></svg>
           </div>
         </div>
         <section class="quick-properties" id="quick-properties" aria-label="Ajuste rápido de propriedades" data-i18n-aria-label="ui.quick.label" hidden>

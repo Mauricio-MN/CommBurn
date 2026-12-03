@@ -600,6 +600,11 @@ test("the simulated controller keeps a paused job available after closing its vi
   await page.locator('#machine-simulation-job-controls [data-machine-job-control="pause"]').click();
   await page.waitForFunction(() => !document.querySelector('#machine-simulation-job-controls [data-machine-job-control="resume"]').disabled);
   await page.locator("#machine-preview-dialog .dialog-close").click();
+  await page.locator("#add-document-tab").click();
+  assert.equal(await page.locator(".document-tab-select").count(), 2);
+  assert.equal(await page.locator("#objects [data-id]").count(), 0);
+  await page.locator(".document-tab-select").first().click();
+  assert.equal(await page.locator("#objects [data-id]").count(), 1);
   await page.locator("#preview-machine-job").click();
   await page.locator("#machine-preview-dialog").waitFor({ state: "visible" });
   assert.equal(await page.locator('#machine-simulation-job-controls [data-machine-job-control="resume"]').isEnabled(), true);
@@ -608,6 +613,107 @@ test("the simulated controller keeps a paused job available after closing its vi
   await page.locator("#machine-preview-dialog .dialog-close").click();
   await page.locator("#disconnect-machine").click();
   await page.waitForFunction(() => !document.querySelector("#simulate-machine").disabled);
+});
+
+test("manual jog shows configured axes and sends only the selected metric step", { timeout: 30_000 }, async (t) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+  const settings = { "$30": 1000, "$32": 0, "$110": 600, "$111": 700, "$130": 300, "$131": 200 };
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/connection-status") {
+      await route.fulfill({ json: { connected: true, simulated: false, busy: false, jogging: false, resetFailed: false, settings, jobStatus: { state: "idle", completed: 0, total: 0 } } });
+    } else if (path === "/api/settings") {
+      await route.fulfill({ json: { settings, settingsError: null } });
+    } else if (path === "/api/jog") {
+      await route.fulfill({ json: { completed: true } });
+    } else if (path === "/api/plugins") {
+      await route.fulfill({ json: { plugins: [] } });
+    } else {
+      await route.continue();
+    }
+  });
+  await page.goto(server.url, { waitUntil: "load" });
+  await page.locator("#machine-jog-panel").waitFor({ state: "visible" });
+  assert.equal(await page.locator('[data-jog-axis="Z"]').first().isVisible(), false);
+  await page.locator("#safety-confirmed").check();
+  await page.locator("#machine-jog-step").selectOption("10");
+  await page.locator("#machine-jog-feed").fill("500");
+  const jogRequest = page.waitForRequest((request) => request.url().endsWith("/api/jog"));
+  await page.locator('[data-jog-axis="X"][data-jog-direction="1"]').click();
+  assert.deepEqual((await jogRequest).postDataJSON(), {
+    axis: "X", distanceMm: 10, feedMmPerMinute: 500, safetyConfirmed: true
+  });
+});
+
+test("grid and rulers stay visible and become more precise as the stage zooms", { timeout: 30_000 }, async (t) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+  await page.goto(server.url, { waitUntil: "load" });
+
+  const snap = page.locator("#snap-toggle");
+  const initialSnapColor = await snap.evaluate((button) => getComputedStyle(button).backgroundColor);
+  await snap.click();
+  assert.equal(await snap.getAttribute("aria-pressed"), "true");
+  await page.waitForFunction(() => getComputedStyle(document.querySelector("#snap-toggle")).backgroundColor !== "rgb(255, 255, 255)");
+  assert.notEqual(await snap.evaluate((button) => getComputedStyle(button).backgroundColor), initialSnapColor);
+
+  const grid = page.locator("#editor-grid");
+  await page.locator("#grid-toggle").click();
+  const initialStepMm = Number(await grid.getAttribute("data-step-mm"));
+  const initialRulerMarks = await page.locator("#ruler-x .ruler-mark").count();
+  assert.ok(await grid.locator("line").count() > 0);
+
+  for (let index = 0; index < 6; index += 1) await page.locator("#zoom-in").click();
+  await page.waitForFunction(() => Number(document.querySelector("#editor-grid")?.dataset.stepMm) < 10);
+  assert.ok(Number(await grid.getAttribute("data-step-mm")) < initialStepMm);
+  assert.ok(await page.locator("#ruler-x .ruler-mark").count() > initialRulerMarks);
+  assert.ok(await page.locator("#ruler-x .ruler-mark.is-major").count() > 5);
+});
+
+test("job markers and selection grips keep their screen size while zooming", { timeout: 30_000 }, async (t) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+  await page.goto(server.url, { waitUntil: "load" });
+  await page.locator("#svg-file-input").setInputFiles({
+    name: "marker-size.commburn.json", mimeType: "application/json",
+    buffer: Buffer.from(serializeProject({
+      widthMm: 100, heightMm: 80,
+      elements: [{ id: "frame", type: "rect", xMm: 10, yMm: 5, widthMm: 20, heightMm: 15 }]
+    }))
+  });
+  const startMarker = page.locator('#job-markers circle[fill="#1f9d55"]');
+  const endMarker = page.locator('#job-markers rect[fill="#d64545"]');
+  const originMarker = page.locator('#job-markers circle[stroke="#8a5a00"]');
+  await startMarker.waitFor({ state: "attached" });
+  await endMarker.waitFor({ state: "attached" });
+  await originMarker.waitFor({ state: "attached" });
+  await page.locator('#objects [data-id="frame"]').click();
+  await page.locator('#action-toolbar [data-tool="transform"]').click();
+  const grip = page.locator('#size-handles [data-size-handle="se"]');
+  await grip.waitFor({ state: "attached" });
+  const markerBefore = await startMarker.boundingBox();
+  const endBefore = await endMarker.boundingBox();
+  const originBefore = await originMarker.boundingBox();
+  const gripBefore = await grip.boundingBox();
+  assert.ok(markerBefore && endBefore && originBefore && gripBefore);
+
+  for (let index = 0; index < 4; index += 1) await page.locator("#zoom-in").click();
+  const markerAfter = await startMarker.boundingBox();
+  const endAfter = await endMarker.boundingBox();
+  const originAfter = await originMarker.boundingBox();
+  const gripAfter = await grip.boundingBox();
+  assert.ok(markerAfter && endAfter && originAfter && gripAfter);
+  assert.ok(Math.abs(markerAfter.width - markerBefore.width) < 0.1, "start marker diameter stays fixed on screen");
+  assert.ok(Math.abs(endAfter.width - endBefore.width) < 0.1, "end marker stays fixed on screen");
+  assert.ok(Math.abs(originAfter.width - originBefore.width) < 0.1, "origin marker stays fixed on screen");
+  assert.ok(Math.abs(gripAfter.width - gripBefore.width) < 0.1, "selection grip stays fixed on screen");
 });
 
 test("a running job without its original plan is not replaced with the current document preview", { timeout: 30_000 }, async (t) => {

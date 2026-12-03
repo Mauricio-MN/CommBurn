@@ -37,6 +37,23 @@ export function machineAreaFromSettings(settings) {
   return isPositive(widthMm) && isPositive(heightMm) ? { widthMm, heightMm } : null;
 }
 
+const JOG_AXIS_SETTINGS = Object.freeze([
+  { axis: "X", travelSetting: "$130", rateSetting: "$110" },
+  { axis: "Y", travelSetting: "$131", rateSetting: "$111" },
+  { axis: "Z", travelSetting: "$132", rateSetting: "$112" }
+]);
+
+export function availableJogAxes(settings) {
+  return JOG_AXIS_SETTINGS.flatMap(({ axis, travelSetting, rateSetting }) => {
+    const travelMm = settings?.[travelSetting];
+    const maxFeedMmPerMinute = settings?.[rateSetting];
+    return Number.isFinite(travelMm) && travelMm > 0
+      && Number.isFinite(maxFeedMmPerMinute) && maxFeedMmPerMinute > 0
+      ? [{ axis, travelMm, maxFeedMmPerMinute }]
+      : [];
+  });
+}
+
 function watchdogIntervalMs(timeoutMs) {
   return Math.min(250, Math.max(5, Math.floor(timeoutMs / 4)));
 }
@@ -49,6 +66,7 @@ export class GrblConnection {
     this.buffer = "";
     this.pending = null;
     this.busy = false;
+    this.jogging = false;
     this.paused = false;
     this.resumeWaiter = null;
     this.cancelRequested = false;
@@ -192,7 +210,7 @@ export class GrblConnection {
 
   // Reads the head position without moving the machine; null when the controller does not answer.
   async readPosition() {
-    if (this.busy) throw new Error("Cannot read the position while a machine job is running");
+    if (this.busy || this.jogging) throw new Error("Cannot read the position while machine motion is running");
     this.position = null;
     const status = await this.queryStatus({ timeoutMs: 1000 });
     if (!status) throw new Error("The controller did not report a position");
@@ -201,15 +219,59 @@ export class GrblConnection {
 
   // Makes the current head position X0 Y0 of a work coordinate system (G54-G59 -> P1-P6).
   async setZeroHere(slot = 1) {
-    if (this.busy) throw new Error("Cannot change the zero while a machine job is running");
+    if (this.busy || this.jogging) throw new Error("Cannot change the zero while machine motion is running");
     if (!Number.isInteger(slot) || slot < 1 || slot > 6) throw new RangeError("The work coordinate slot must be 1 to 6");
     await this.sendLine(`G10 L20 P${slot} X0 Y0`);
   }
 
   // Runs the homing cycle ($H). The machine moves to its limit switches, so callers must confirm first.
   async home({ timeoutMs = 120000 } = {}) {
-    if (this.busy) throw new Error("Cannot home while a machine job is running");
+    if (this.busy || this.jogging) throw new Error("Cannot home while machine motion is running");
     await this.sendLine("$H", { timeoutMs });
+  }
+
+  async jog(axis, distanceMm, feedMmPerMinute) {
+    if (this.busy || this.jogging) throw new Error("Cannot jog while another machine motion is active");
+    this.assertReadyForJob();
+    const normalizedAxis = typeof axis === "string" ? axis.toUpperCase() : "";
+    if (!["X", "Y", "Z"].includes(normalizedAxis)) throw new TypeError("Jog axis must be X, Y, or Z");
+    if (!Number.isFinite(distanceMm) || distanceMm === 0 || Math.abs(distanceMm) > 100) {
+      throw new RangeError("Jog distance must be a non-zero metric value no greater than 100 mm");
+    }
+    if (!Number.isFinite(feedMmPerMinute) || feedMmPerMinute < 10) {
+      throw new RangeError("Jog feed must be at least 10 mm/min");
+    }
+    const axisSettings = availableJogAxes(this.settings).find(({ axis: candidate }) => candidate === normalizedAxis);
+    if (!axisSettings) throw new RangeError(`The controller has no configured travel and rate for axis ${normalizedAxis}`);
+    if (feedMmPerMinute > axisSettings.maxFeedMmPerMinute) {
+      throw new RangeError(`Jog feed exceeds the configured maximum for axis ${normalizedAxis}`);
+    }
+    this.jogging = true;
+    this.cancelRequested = false;
+    this.programEnded = false;
+    try {
+      const state = await this.queryStatus({ timeoutMs: 1000 });
+      if (state !== "Idle") throw new Error(`Cannot jog while the controller is in ${state ?? "an unknown"} state`);
+
+      const format = (value) => Number(value.toFixed(3)).toString();
+      const command = `$J=G91 G21 ${normalizedAxis}${format(distanceMm)} F${format(feedMmPerMinute)}`;
+      const timeoutMs = Math.ceil(Math.abs(distanceMm) / feedMmPerMinute * 60_000 * 2 + 10_000);
+      await this.sendLine(command);
+      await this.waitForIdle({ pollIntervalMs: 100, timeoutMs });
+    } catch (error) {
+      if (this.status === "Jog") {
+        try {
+          this.serialPort.write("\x85");
+          await new Promise((resolve, reject) => this.serialPort.drain((drainError) => drainError ? reject(drainError) : resolve()));
+          await this.waitForIdle({ pollIntervalMs: 100, timeoutMs: 5000 });
+        } catch (cancelError) {
+          throw new AggregateError([error, cancelError], `Jog failed and cancellation was not confirmed: ${cancelError.message}`);
+        }
+      }
+      throw error;
+    } finally {
+      this.jogging = false;
+    }
   }
 
   get settings() {
@@ -217,7 +279,7 @@ export class GrblConnection {
   }
 
   async querySettings() {
-    if (this.busy) throw new Error("Cannot query controller settings while a machine job is running");
+    if (this.busy || this.jogging) throw new Error("Cannot query controller settings while machine motion is running");
     this.grblSettings.clear();
     await this.sendLine("$$");
     return this.settings;
@@ -325,7 +387,7 @@ export class GrblConnection {
   }
 
   async sendJob(gcode) {
-    if (this.busy) throw new Error("A machine job is already running");
+    if (this.busy || this.jogging) throw new Error("A machine motion is already running");
     this.assertReadyForJob();
     this.busy = true;
     this.cancelRequested = false;
@@ -457,7 +519,7 @@ export class GrblConnection {
   }
 
   async close() {
-    if (this.busy) throw new Error("Cannot disconnect while a machine job is running; request feed hold first");
+    if (this.busy || this.jogging) throw new Error("Cannot disconnect while machine motion is running; stop it first");
     this.statusWaiter?.reject(new Error("Serial connection closed during a status query"));
     this.closing = true;
     try {
