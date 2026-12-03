@@ -447,10 +447,12 @@ function drawSizeHandles(bounds = null, previewTransform = null) {
   const centerY = element?.type === "text" ? element.yMm : element ? element.yMm + element.heightMm / 2 : 0;
   const transform = previewTransform ?? {
     rotationDeg: element?.rotationDeg ?? 0,
+    skewXDeg: element?.skewXDeg ?? 0,
+    skewYDeg: element?.skewYDeg ?? 0,
     centerX,
     centerY
   };
-  const transformAttribute = `translate(${transform.dxMm ?? 0} ${transform.dyMm ?? 0}) translate(${transform.centerX ?? centerX} ${transform.centerY ?? centerY}) rotate(${transform.rotationDeg ?? 0}) translate(${- (transform.centerX ?? centerX)} ${- (transform.centerY ?? centerY)})`;
+  const transformAttribute = `translate(${transform.dxMm ?? 0} ${transform.dyMm ?? 0}) translate(${transform.centerX ?? centerX} ${transform.centerY ?? centerY}) rotate(${transform.rotationDeg ?? element?.rotationDeg ?? 0}) skewX(${transform.skewXDeg ?? element?.skewXDeg ?? 0}) skewY(${transform.skewYDeg ?? element?.skewYDeg ?? 0}) translate(${- (transform.centerX ?? centerX)} ${- (transform.centerY ?? centerY)})`;
   renderSizeHandles(sizeHandles, bounds ?? (selected.length ? getSelectionBounds(selected) : null), pixelsPerMm > 0 ? 1 / pixelsPerMm : 1, {
     rotation: activeTool === "transform" && selected.length === 1,
     transform: selected.length ? transformAttribute : ""
@@ -470,9 +472,9 @@ function previewElementSelection(id, patch) {
 }
 
 // Size drags move the handles with the preview, so the box follows the pointer without rebuilding the drawing.
-function previewMatrixSelection(ids, matrix, bounds) {
+function previewMatrixSelection(ids, matrix, bounds, frameTransform = null) {
   rasterPreview.previewMatrix(ids, matrix);
-  drawSizeHandles(bounds);
+  drawSizeHandles(bounds, frameTransform);
 }
 
 function syncInspector() {

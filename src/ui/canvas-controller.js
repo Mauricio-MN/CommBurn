@@ -30,6 +30,81 @@ function angleBetween(center, point) {
   return Math.atan2(point.y - center.yMm, point.x - center.xMm) * 180 / Math.PI;
 }
 
+function multiplyMatrices(left, right) {
+  return {
+    a: left.a * right.a + left.c * right.b,
+    b: left.b * right.a + left.d * right.b,
+    c: left.a * right.c + left.c * right.d,
+    d: left.b * right.c + left.d * right.d,
+    e: left.a * right.e + left.c * right.f + left.e,
+    f: left.b * right.e + left.d * right.f + left.f
+  };
+}
+
+function objectTransform(element) {
+  const center = getCenter(element);
+  const radians = (element.rotationDeg ?? 0) * Math.PI / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const skewX = Math.tan((element.skewXDeg ?? 0) * Math.PI / 180);
+  const skewY = Math.tan((element.skewYDeg ?? 0) * Math.PI / 180);
+  const linear = {
+    a: cos * (1 + skewX * skewY) - sin * skewY,
+    b: sin * (1 + skewX * skewY) + cos * skewY,
+    c: cos * skewX - sin,
+    d: sin * skewX + cos
+  };
+  return {
+    ...linear,
+    e: center.xMm - linear.a * center.xMm - linear.c * center.yMm,
+    f: center.yMm - linear.b * center.xMm - linear.d * center.yMm
+  };
+}
+
+function inverseMatrix(matrix) {
+  const determinant = matrix.a * matrix.d - matrix.b * matrix.c;
+  return {
+    a: matrix.d / determinant,
+    b: -matrix.b / determinant,
+    c: -matrix.c / determinant,
+    d: matrix.a / determinant,
+    e: (matrix.c * matrix.f - matrix.d * matrix.e) / determinant,
+    f: (matrix.b * matrix.e - matrix.a * matrix.f) / determinant
+  };
+}
+
+function transformPoint(point, matrix) {
+  return {
+    x: matrix.a * point.x + matrix.c * point.y + matrix.e,
+    y: matrix.b * point.x + matrix.d * point.y + matrix.f
+  };
+}
+
+function resizePreviewMatrix(element, startBounds, bounds, sx, sy) {
+  const patch = scaleElementPatch(element, startBounds, bounds, sx, sy);
+  const localResize = element.type === "text"
+    ? {
+        a: patch.fontSizeMm / element.fontSizeMm,
+        b: 0,
+        c: 0,
+        d: patch.fontSizeMm / element.fontSizeMm,
+        e: patch.xMm - patch.fontSizeMm / element.fontSizeMm * element.xMm,
+        f: patch.yMm - patch.fontSizeMm / element.fontSizeMm * element.yMm
+      }
+    : {
+        a: sx,
+        b: 0,
+        c: 0,
+        d: sy,
+        e: bounds.left - sx * startBounds.left,
+        f: bounds.top - sy * startBounds.top
+      };
+  return multiplyMatrices(
+    multiplyMatrices(objectTransform({ ...element, ...patch }), localResize),
+    inverseMatrix(objectTransform(element))
+  );
+}
+
 // Patch that scales one object about the selection centre; text scales its font size instead of its box.
 export function scaleElementAboutCenter(element, center, scale) {
   const patch = {
@@ -250,11 +325,20 @@ export class CanvasController {
     const point = toCanvasPoint(this.svg, event);
     if (action.type === "resize") {
       // Corners keep the proportions unless Shift is held; edges always stretch one axis.
-      const { bounds, sx, sy } = resizeBounds(action.startBounds, action.handle, { x: point.x, y: point.y }, { proportional: !event.shiftKey });
+      const element = action.selected.length === 1 ? action.selected[0] : null;
+      const localPoint = element ? transformPoint(point, inverseMatrix(objectTransform(element))) : point;
+      const { bounds, sx, sy } = resizeBounds(action.startBounds, action.handle, localPoint, { proportional: !event.shiftKey });
       action.resize = { bounds, sx, sy };
-      // scaleElementPatch maps x to bounds.left + (x - start.left) * sx, which is this affine matrix.
-      const matrix = { a: sx, d: sy, e: bounds.left - sx * action.startBounds.left, f: bounds.top - sy * action.startBounds.top };
-      this.callbacks.previewMatrix?.(action.selected.map((element) => element.id), matrix, bounds);
+      const matrix = element
+        ? resizePreviewMatrix(element, action.startBounds, bounds, sx, sy)
+        : { a: sx, b: 0, c: 0, d: sy, e: bounds.left - sx * action.startBounds.left, f: bounds.top - sy * action.startBounds.top };
+      const resizedElement = element ? { ...element, ...scaleElementPatch(element, action.startBounds, bounds, sx, sy) } : null;
+      const frameTransform = resizedElement ? {
+        rotationDeg: resizedElement.rotationDeg ?? 0,
+        centerX: getCenter(resizedElement).xMm,
+        centerY: getCenter(resizedElement).yMm
+      } : null;
+      this.callbacks.previewMatrix?.(action.selected.map((element) => element.id), matrix, bounds, frameTransform);
       return;
     }
     const deltaX = point.x - action.startPoint.x;

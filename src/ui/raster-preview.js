@@ -322,9 +322,9 @@ export class RasterPreview {
     });
   }
 
-  // Applies one affine matrix ({ a, d, e, f }) to the selected nodes, so a size drag does not rebuild the document.
-  previewMatrix(ids, { a, d, e, f }) {
-    this.previewNodeTransforms(ids, (_id, base) => `matrix(${a} 0 0 ${d} ${e} ${f})${base ? ` ${base}` : ""}`);
+  // Applies one affine matrix to the selected nodes, so a size drag does not rebuild the document.
+  previewMatrix(ids, { a, b = 0, c = 0, d, e, f }) {
+    this.previewNodeTransforms(ids, (_id, base) => `matrix(${a} ${b} ${c} ${d} ${e} ${f})${base ? ` ${base}` : ""}`);
   }
 
   restoreScale() {

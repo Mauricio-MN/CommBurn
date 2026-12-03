@@ -665,32 +665,112 @@ test("desktop transform combines move, resize and rotate while mobile keeps sepa
   const start = { x: handleBox.x + handleBox.width / 2, y: handleBox.y + handleBox.height / 2 };
   const center = { x: objectBox.x + objectBox.width / 2, y: objectBox.y + objectBox.height / 2 };
   const radius = Math.hypot(start.x - center.x, start.y - center.y);
-  const angle = Math.atan2(start.y - center.y, start.x - center.x) + Math.PI / 2;
+  const angle = Math.atan2(start.y - center.y, start.x - center.x) + Math.PI / 4;
   const initialFrameTransform = await page.locator("#size-handles").getAttribute("transform");
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(center.x + radius * Math.cos(angle), center.y + radius * Math.sin(angle), { steps: 3 });
   const rotatingFrameTransform = await page.locator("#size-handles").getAttribute("transform");
   assert.notEqual(rotatingFrameTransform, initialFrameTransform);
+  await page.waitForFunction(() => {
+    const objectBox = document.querySelector('#objects [data-id="box"]')?.getBoundingClientRect();
+    const frameBox = document.querySelector("#size-handles .size-box")?.getBoundingClientRect();
+    return objectBox && frameBox && ["x", "y", "width", "height"].every((axis) => Math.abs(objectBox[axis] - frameBox[axis]) < 2);
+  });
+  const rotationGeometry = await page.evaluate(() => {
+    const objectNode = document.querySelector('#objects [data-id="box"]');
+    const frameNode = document.querySelector("#size-handles .size-box");
+    const rectangle = (node) => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    return { object: rectangle(objectNode), frame: rectangle(frameNode) };
+  });
+  const objectDuringRotation = rotationGeometry.object;
+  const frameDuringRotation = rotationGeometry.frame;
+  assert.ok(objectDuringRotation && frameDuringRotation);
+  for (const axis of ["x", "y", "width", "height"]) {
+    assert.ok(Math.abs(objectDuringRotation[axis] - frameDuringRotation[axis]) < 2,
+      `rotation frame ${axis} stays aligned: ${objectDuringRotation[axis]} vs ${frameDuringRotation[axis]} ${JSON.stringify(rotationGeometry)}`);
+  }
   await page.mouse.up();
   await page.waitForFunction(() => /rotate\(/.test(document.querySelector('#objects [data-id="box"]')?.getAttribute("transform") ?? ""));
   assert.match(await page.locator("#size-handles").getAttribute("transform"), /rotate\(/);
 
-  const corner = page.locator('#size-handles [data-size-handle="nw"]');
-  const beforeMove = await corner.boundingBox();
-  const movedObject = await object.boundingBox();
-  assert.ok(beforeMove && movedObject);
-  const moveStart = { x: movedObject.x + movedObject.width / 2, y: movedObject.y + movedObject.height / 2 };
+  const corner = page.locator('#size-handles [data-size-handle="se"]');
+  const beforeResize = await corner.boundingBox();
+  const rotatedObject = await object.boundingBox();
+  assert.ok(beforeResize && rotatedObject);
+  const resizeStart = { x: beforeResize.x + beforeResize.width / 2, y: beforeResize.y + beforeResize.height / 2 };
+  const resizeDelta = await page.locator("#artboard").evaluate((svg) => {
+    const scale = svg.getScreenCTM().a;
+    return { x: 0, y: Math.sqrt(2) * 10 * scale };
+  });
+  await page.mouse.move(resizeStart.x, resizeStart.y);
+  await page.keyboard.down("Shift");
+  await page.mouse.down();
+  await page.mouse.move(resizeStart.x + resizeDelta.x, resizeStart.y + resizeDelta.y, { steps: 3 });
+  await page.waitForFunction(() => {
+    const objectBox = document.querySelector('#objects [data-id="box"]')?.getBoundingClientRect();
+    const frameBox = document.querySelector("#size-handles .size-box")?.getBoundingClientRect();
+    return objectBox && frameBox && ["x", "y", "width", "height"].every((axis) => Math.abs(objectBox[axis] - frameBox[axis]) < 2);
+  });
+  const previewGeometry = await page.evaluate(() => {
+    const rectangle = (node) => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    return {
+      object: rectangle(document.querySelector('#objects [data-id="box"]')),
+      frame: rectangle(document.querySelector("#size-handles .size-box"))
+    };
+  });
+  for (const axis of ["x", "y", "width", "height"]) {
+    assert.ok(Math.abs(previewGeometry.object[axis] - previewGeometry.frame[axis]) < 2, `resizing preview ${axis} stays aligned`);
+  }
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  assert.ok(Math.abs(Number(await object.getAttribute("width")) - 40) < 0.01);
+  assert.ok(Math.abs(Number(await object.getAttribute("height")) - 30) < 0.01);
+  const resizedGeometry = await page.evaluate(() => {
+    const rectangle = (node) => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    return {
+      object: rectangle(document.querySelector('#objects [data-id="box"]')),
+      frame: rectangle(document.querySelector("#size-handles .size-box"))
+    };
+  });
+  for (const axis of ["x", "y", "width", "height"]) {
+    assert.ok(Math.abs(resizedGeometry.object[axis] - resizedGeometry.frame[axis]) < 2, `resized frame ${axis} stays aligned`);
+  }
+
+  const beforeMove = await object.boundingBox();
+  assert.ok(beforeMove);
+  const moveStart = { x: beforeMove.x + beforeMove.width / 2, y: beforeMove.y + beforeMove.height / 2 };
   await page.mouse.move(moveStart.x, moveStart.y);
   await page.mouse.down();
-  await page.mouse.move(moveStart.x + 24, moveStart.y + 12);
-  const movingFrameTransform = await page.locator("#size-handles").getAttribute("transform");
-  assert.match(movingFrameTransform, /^translate\((?!0 0)/);
+  await page.mouse.move(moveStart.x + 24, moveStart.y + 12, { steps: 3 });
+  await page.waitForFunction(() => {
+    const objectBox = document.querySelector('#objects [data-id="box"]')?.getBoundingClientRect();
+    const frameBox = document.querySelector("#size-handles .size-box")?.getBoundingClientRect();
+    return objectBox && frameBox && ["x", "y", "width", "height"].every((axis) => Math.abs(objectBox[axis] - frameBox[axis]) < 2);
+  });
   await page.mouse.up();
-  const afterMove = await corner.boundingBox();
-  assert.ok(afterMove);
-  assert.ok(Math.abs(afterMove.x - beforeMove.x - 24) < 2, `frame X: ${beforeMove.x} -> ${afterMove.x}`);
-  assert.ok(Math.abs(afterMove.y - beforeMove.y - 12) < 2, `frame Y: ${beforeMove.y} -> ${afterMove.y}`);
+  const movedGeometry = await page.evaluate(() => {
+    const rectangle = (node) => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    return {
+      object: rectangle(document.querySelector('#objects [data-id="box"]')),
+      frame: rectangle(document.querySelector("#size-handles .size-box"))
+    };
+  });
+  for (const axis of ["x", "y", "width", "height"]) {
+    assert.ok(Math.abs(movedGeometry.object[axis] - movedGeometry.frame[axis]) < 2, `moved frame ${axis} stays aligned`);
+  }
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#mobile-panels-toggle").click();
