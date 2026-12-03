@@ -1,7 +1,7 @@
 import { DEFAULT_LAYER, normalizeLayers } from "./layers.js";
 import { CommBurnRangeError, CommBurnTypeError } from "./i18n.js";
 import { createTextOutlinePathData } from "./text-to-path.js";
-import { decodeRaster, rasterLevels, rasterRowRuns } from "./raster-engrave.js";
+import { decodeRaster, rasterLevels, rasterRowRuns, RASTER_MAX_PIXELS } from "./raster-engrave.js";
 import { patternFillPaths } from "./pattern-fill.js";
 import { SVGPathData } from "../../node_modules/svg-pathdata/lib/SVGPathData.module.js";
 
@@ -749,6 +749,37 @@ function transformDocumentPoints(element, points) {
   });
 }
 
+function inverseTransformDocumentPoint(element, x, y) {
+  const { rotationDeg, skewXDeg, skewYDeg } = element;
+  const centerX = element.type === "text" ? element.xMm : element.xMm + element.widthMm / 2;
+  const centerY = element.type === "text" ? element.yMm : element.yMm + element.heightMm / 2;
+  const radians = -rotationDeg * Math.PI / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const rotatedX = x - centerX;
+  const rotatedY = y - centerY;
+  const sx = cos * rotatedX - sin * rotatedY;
+  const sy = sin * rotatedX + cos * rotatedY;
+  const tanY = Math.tan(skewYDeg * Math.PI / 180);
+  const y0 = sy - tanY * sx;
+  const x0 = sx - Math.tan(skewXDeg * Math.PI / 180) * y0;
+  return [centerX + x0, centerY + y0];
+}
+
+function boundsOfPolygons(polygons) {
+  let minXMm = Infinity;
+  let minYMm = Infinity;
+  let maxXMm = -Infinity;
+  let maxYMm = -Infinity;
+  for (const polygon of polygons) for (const [x, y] of polygon) {
+    minXMm = Math.min(minXMm, x);
+    minYMm = Math.min(minYMm, y);
+    maxXMm = Math.max(maxXMm, x);
+    maxYMm = Math.max(maxYMm, y);
+  }
+  return { minXMm, minYMm, maxXMm, maxYMm };
+}
+
 function rasterScanLines(levels, widthPx, heightPx, vertical) {
   if (!vertical) {
     return Array.from({ length: heightPx }, (_, row) => ({ index: row, runs: rasterRowRuns(levels, widthPx, row) }));
@@ -768,11 +799,49 @@ function createImageWorkPaths(document, layer, element, raster, mode) {
   }
   const decoded = decodeRaster(element.id, raster);
   const { levels, maxLevel } = rasterLevels(decoded, mode);
-  const pixelWidth = element.widthMm / decoded.widthPx;
-  const pixelHeight = element.heightMm / decoded.heightPx;
   const vertical = layer.fillAlgorithm?.startsWith("vertical") === true;
   const unidirectional = layer.fillAlgorithm?.endsWith("unidirectional") === true;
-  const lines = rasterScanLines(levels, decoded.widthPx, decoded.heightPx, vertical);
+  let scanLevels = levels;
+  let scanWidth = decoded.widthPx;
+  let scanHeight = decoded.heightPx;
+  let scanX = element.xMm;
+  let scanY = element.yMm;
+  let scanPixelWidth = element.widthMm / decoded.widthPx;
+  let scanPixelHeight = element.heightMm / decoded.heightPx;
+  if (element.rotationDeg !== 0 || element.skewXDeg !== 0 || element.skewYDeg !== 0) {
+    const corners = transformDocumentPoints(element, [
+      [element.xMm, element.yMm],
+      [element.xMm + element.widthMm, element.yMm],
+      [element.xMm + element.widthMm, element.yMm + element.heightMm],
+      [element.xMm, element.yMm + element.heightMm]
+    ]);
+    const bounds = boundsOfPolygons([corners]);
+    scanX = bounds.minXMm;
+    scanY = bounds.minYMm;
+    scanWidth = Math.max(1, Math.ceil((bounds.maxXMm - bounds.minXMm) / Math.min(scanPixelWidth, scanPixelHeight)));
+    scanHeight = Math.max(1, Math.ceil((bounds.maxYMm - bounds.minYMm) / Math.min(scanPixelWidth, scanPixelHeight)));
+    if (scanWidth * scanHeight > RASTER_MAX_PIXELS) {
+      throw new CommBurnRangeError("grbl.invalidRaster", { id: element.id }, {
+        message: `Transformed raster for ${element.id} exceeds the supported pixel limit`
+      });
+    }
+    scanPixelWidth = (bounds.maxXMm - bounds.minXMm) / scanWidth;
+    scanPixelHeight = (bounds.maxYMm - bounds.minYMm) / scanHeight;
+    scanLevels = new Uint8Array(scanWidth * scanHeight);
+    for (let row = 0; row < scanHeight; row += 1) {
+      for (let column = 0; column < scanWidth; column += 1) {
+        const xMm = scanX + (column + 0.5) * scanPixelWidth;
+        const yMm = scanY + (row + 0.5) * scanPixelHeight;
+        const [sourceX, sourceY] = inverseTransformDocumentPoint(element, xMm, yMm);
+        const sourceColumn = Math.floor((sourceX - element.xMm) / (element.widthMm / decoded.widthPx));
+        const sourceRow = Math.floor((sourceY - element.yMm) / (element.heightMm / decoded.heightPx));
+        if (sourceColumn >= 0 && sourceColumn < decoded.widthPx && sourceRow >= 0 && sourceRow < decoded.heightPx) {
+          scanLevels[row * scanWidth + column] = levels[sourceRow * decoded.widthPx + sourceColumn];
+        }
+      }
+    }
+  }
+  const lines = rasterScanLines(scanLevels, scanWidth, scanHeight, vertical);
   const workPaths = [];
   for (let pass = 1; pass <= layer.passes; pass += 1) {
     for (const { index, runs } of lines) {
@@ -780,8 +849,8 @@ function createImageWorkPaths(document, layer, element, raster, mode) {
       const reversed = !unidirectional && index % 2 === 1;
       const ordered = reversed ? runs.map(({ fromPx, toPx, level }) => ({ fromPx: toPx, toPx: fromPx, level })).reverse() : runs;
       const toMm = (px) => vertical
-        ? [element.xMm + (index + 0.5) * pixelWidth, element.yMm + px * pixelHeight]
-        : [element.xMm + px * pixelWidth, element.yMm + (index + 0.5) * pixelHeight];
+        ? [scanX + (index + 0.5) * scanPixelWidth, scanY + px * scanPixelHeight]
+        : [scanX + px * scanPixelWidth, scanY + (index + 0.5) * scanPixelHeight];
       const boundaries = [ordered[0].fromPx, ...ordered.map(({ toPx }) => toPx)].map(toMm);
       workPaths.push({
         kind: "work",
@@ -792,7 +861,7 @@ function createImageWorkPaths(document, layer, element, raster, mode) {
         pass,
         powerPercent: 0,
         segmentPowerFractions: ordered.map(({ level }) => level / maxLevel),
-        points: mapPoints(document, transformDocumentPoints(element, boundaries))
+        points: mapPoints(document, scanLevels === levels ? transformDocumentPoints(element, boundaries) : boundaries)
       });
     }
   }
@@ -823,19 +892,44 @@ function createElementWorkPaths(document, layer, element) {
     [geometryElement.xMm, geometryElement.yMm + geometryElement.heightMm],
     [geometryElement.xMm, geometryElement.yMm]
   ];
-  const sourcePaths = layer.operation === "fill"
-    ? ["inset", "squares", "zigzag", "hilbert"].includes(layer.fillAlgorithm)
-      ? patternFillPaths(geometryElement, geometryElement.type === "rect" ? [outline] : flattenVectorPath(geometryElement), layer.fillAlgorithm, layer.fillSpacingMm)
-    : geometryElement.type === "rect" && DIAGONAL_FILL_ANGLES[layer.fillAlgorithm]
-      ? fillVectorPaths(geometryElement, layer.fillAlgorithm, layer.fillSpacingMm, [outline])
-    : geometryElement.type === "rect"
-      ? fillPaths(geometryElement, layer.fillAlgorithm, layer.fillSpacingMm)
-      : fillVectorPaths(geometryElement, layer.fillAlgorithm, layer.fillSpacingMm)
-    : geometryElement.type === "path"
-      ? flattenVectorPath(geometryElement)
-      : [outline];
+  const documentAxisFill = layer.operation === "fill"
+    && (element.rotationDeg !== 0 || element.skewXDeg !== 0 || element.skewYDeg !== 0)
+    && !["inset", "squares", "zigzag", "hilbert"].includes(layer.fillAlgorithm);
+  const transformedFillPolygons = documentAxisFill
+    ? (geometryElement.type === "rect" ? [outline] : flattenVectorPath(geometryElement))
+      .map((points) => transformDocumentPoints(element, points))
+    : null;
+  let sourcePaths;
+  if (documentAxisFill) {
+    if (transformedFillPolygons.length === 0) {
+      sourcePaths = [];
+    } else {
+      const bounds = boundsOfPolygons(transformedFillPolygons);
+      sourcePaths = fillVectorPaths({
+        id: element.id,
+        xMm: bounds.minXMm,
+        yMm: bounds.minYMm,
+        widthMm: bounds.maxXMm - bounds.minXMm,
+        heightMm: bounds.maxYMm - bounds.minYMm
+      }, layer.fillAlgorithm, layer.fillSpacingMm, transformedFillPolygons);
+    }
+  } else if (layer.operation === "fill") {
+    if (["inset", "squares", "zigzag", "hilbert"].includes(layer.fillAlgorithm)) {
+      sourcePaths = patternFillPaths(geometryElement, geometryElement.type === "rect" ? [outline] : flattenVectorPath(geometryElement), layer.fillAlgorithm, layer.fillSpacingMm);
+    } else if (geometryElement.type === "rect" && DIAGONAL_FILL_ANGLES[layer.fillAlgorithm]) {
+      sourcePaths = fillVectorPaths(geometryElement, layer.fillAlgorithm, layer.fillSpacingMm, [outline]);
+    } else if (geometryElement.type === "rect") {
+      sourcePaths = fillPaths(geometryElement, layer.fillAlgorithm, layer.fillSpacingMm);
+    } else {
+      sourcePaths = fillVectorPaths(geometryElement, layer.fillAlgorithm, layer.fillSpacingMm);
+    }
+  } else if (geometryElement.type === "path") {
+    sourcePaths = flattenVectorPath(geometryElement);
+  } else {
+    sourcePaths = [outline];
+  }
   // Rotation and skew happen in document space first, so the machine output matches the rendered object.
-  const transformedPaths = sourcePaths.map((points) => transformDocumentPoints(element, points));
+  const transformedPaths = documentAxisFill ? sourcePaths : sourcePaths.map((points) => transformDocumentPoints(element, points));
   const mappedPaths = transformedPaths.map((points) => mapPoints(document, points));
   const workPaths = [];
   for (let pass = 1; pass <= layer.passes; pass += 1) {

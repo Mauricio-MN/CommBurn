@@ -284,6 +284,27 @@ test("GRBL fill algorithms create horizontal, vertical, crosshatch, and unidirec
   assert.match(crosshatch.gcode, /M5\nG0 X/);
 });
 
+test("rotated vector fills keep their scan direction aligned to the document", () => {
+  const document = {
+    widthMm: 40,
+    heightMm: 30,
+    layers: [{ id: "fill", operation: "fill", fillSpacingMm: 1 }],
+    elements: [{ id: "box", type: "rect", xMm: 10, yMm: 10, widthMm: 4, heightMm: 2, rotationDeg: 90, layerId: "fill" }]
+  };
+  const scanOf = (fillAlgorithm) => planGrblJob({
+    ...document,
+    layers: [{ ...document.layers[0], fillAlgorithm }]
+  }, machineSettings).paths.filter(({ kind }) => kind === "work");
+  const horizontal = scanOf("horizontal-unidirectional");
+  assert.ok(horizontal.length > 0);
+  assert.ok(horizontal.every(({ points }) => new Set(points.map(({ yMm }) => yMm)).size === 1));
+  assert.ok(horizontal.some(({ points }) => points.at(-1).xMm > points[0].xMm));
+  const vertical = scanOf("vertical-unidirectional");
+  assert.ok(vertical.length > 0);
+  assert.ok(vertical.every(({ points }) => new Set(points.map(({ xMm }) => xMm)).size === 1));
+  assert.ok(vertical.some(({ points }) => points.at(-1).yMm > points[0].yMm));
+});
+
 test("decorative vector fills clip every work segment to the shape and around holes", () => {
   for (const algorithm of ["inset", "squares", "zigzag", "hilbert"]) {
     const input = {

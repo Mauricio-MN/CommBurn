@@ -807,13 +807,33 @@ test("desktop transform combines move, resize and rotate while mobile keeps sepa
   await outsideObject.waitFor();
   await page.waitForFunction(() => document.querySelector("#job-markers")?.children.length > 0);
   const outsideGeometry = await page.evaluate(() => {
-    const artboard = document.querySelector("#artboard").getBoundingClientRect();
+    const artboardNode = document.querySelector("#artboard");
+    const artboard = artboardNode.getBoundingClientRect();
     const object = document.querySelector('#objects [data-id="outside"]').getBoundingClientRect();
-    const markerCount = document.querySelector("#job-markers").children.length;
-    return { artboardRight: artboard.right, objectRight: object.right, markerCount };
+    const objects = document.querySelector("#objects");
+    const markers = document.querySelector("#job-markers");
+    const clipRect = document.querySelector("#artboard-object-clip rect");
+    const point = artboardNode.createSVGPoint();
+    point.x = 105;
+    point.y = 30;
+    const screenPoint = point.matrixTransform(artboardNode.getScreenCTM());
+    const outsideTarget = document.elementFromPoint(screenPoint.x, screenPoint.y);
+    return {
+      artboardRight: artboard.right,
+      objectRight: object.right,
+      objectsClipPath: objects.getAttribute("clip-path"),
+      markersClipPath: markers.getAttribute("clip-path"),
+      clipWidth: Number(clipRect?.getAttribute("width")),
+      clipHeight: Number(clipRect?.getAttribute("height")),
+      outsideHitId: outsideTarget?.closest("[data-id]")?.getAttribute("data-id") ?? null
+    };
   });
   assert.ok(outsideGeometry.objectRight > outsideGeometry.artboardRight);
-  assert.ok(outsideGeometry.markerCount > 0, "job markers remain rendered alongside out-of-bounds objects");
+  assert.equal(outsideGeometry.objectsClipPath, "url(#artboard-object-clip)");
+  assert.equal(outsideGeometry.markersClipPath, null, "job markers remain unclipped");
+  assert.equal(outsideGeometry.clipWidth, 100);
+  assert.equal(outsideGeometry.clipHeight, 80);
+  assert.notEqual(outsideGeometry.outsideHitId, "outside", "out-of-bounds vector geometry cannot be hit outside the artboard");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#mobile-panels-toggle").click();
@@ -825,4 +845,52 @@ test("desktop transform combines move, resize and rotate while mobile keeps sepa
     await tool.click();
     assert.equal(await activeTool(), id);
   }
+});
+
+test("transform refreshes moved geometry before resizing", { timeout: 30_000 }, async (t) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+  await page.goto(server.url, { waitUntil: "load" });
+  await page.locator('#action-toolbar [data-tool="transform"]').click();
+  await page.locator("#svg-file-input").setInputFiles({
+    name: "transform-move-resize.commburn.json", mimeType: "application/json",
+    buffer: Buffer.from(serializeProject({
+      widthMm: 100,
+      heightMm: 80,
+      layers: [{ id: "layer" }],
+      elements: [{ id: "box", type: "rect", xMm: 20, yMm: 20, widthMm: 30, heightMm: 20, layerId: "layer" }]
+    }))
+  });
+  const object = page.locator('#objects [data-id="box"]');
+  await object.waitFor();
+  await object.click();
+
+  const initialBox = await object.boundingBox();
+  assert.ok(initialBox);
+  const moveStart = { x: initialBox.x + initialBox.width / 2, y: initialBox.y + initialBox.height / 2 };
+  await page.mouse.move(moveStart.x, moveStart.y);
+  await page.mouse.down();
+  await page.mouse.move(moveStart.x + 24, moveStart.y + 12, { steps: 3 });
+  await page.mouse.up();
+  await page.waitForFunction(() => /translate\(/.test(document.querySelector('#objects [data-id="box"]')?.getAttribute("transform") ?? ""));
+
+  const handleBox = await page.locator('#size-handles [data-size-handle="se"]').boundingBox();
+  const scale = await page.locator("#artboard").evaluate((artboard) => artboard.getScreenCTM().a);
+  assert.ok(handleBox && scale > 0);
+  const resizeStart = { x: handleBox.x + handleBox.width / 2, y: handleBox.y + handleBox.height / 2 };
+  await page.mouse.move(resizeStart.x, resizeStart.y);
+  await page.mouse.down();
+  await page.mouse.move(resizeStart.x + 8 * scale, resizeStart.y + 5 * scale, { steps: 3 });
+  await page.waitForFunction(() => {
+    const objectBox = document.querySelector('#objects [data-id="box"]')?.getBoundingClientRect();
+    const frameBox = document.querySelector("#size-handles .size-box")?.getBoundingClientRect();
+    return objectBox && frameBox && ["x", "y", "width", "height"]
+      .every((axis) => Math.abs(objectBox[axis] - frameBox[axis]) < 2);
+  });
+  await page.mouse.up();
+
+  assert.ok(Number(await object.getAttribute("width")) > 30);
+  assert.ok(Number(await object.getAttribute("height")) > 20);
 });

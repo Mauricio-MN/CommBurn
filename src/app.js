@@ -1265,6 +1265,26 @@ function renderPreview() {
     const { widthMm, heightMm } = currentDocument;
     artboard.setAttribute("viewBox", `0 0 ${widthMm} ${heightMm}`);
     artboard.setAttribute("preserveAspectRatio", "xMidYMid meet");
+    let clipPath = artboard.querySelector("#artboard-object-clip");
+    if (!clipPath) {
+      let defs = artboard.querySelector(":scope > defs[data-artboard-defs]");
+      if (!defs) {
+        defs = document.createElementNS(SVG_NS, "defs");
+        defs.dataset.artboardDefs = "";
+        artboard.prepend(defs);
+      }
+      clipPath = document.createElementNS(SVG_NS, "clipPath");
+      clipPath.id = "artboard-object-clip";
+      clipPath.setAttribute("clipPathUnits", "userSpaceOnUse");
+      clipPath.append(document.createElementNS(SVG_NS, "rect"));
+      defs.append(clipPath);
+    }
+    const clipRect = clipPath.querySelector("rect");
+    clipRect.setAttribute("x", "0");
+    clipRect.setAttribute("y", "0");
+    clipRect.setAttribute("width", String(widthMm));
+    clipRect.setAttribute("height", String(heightMm));
+    objects.setAttribute("clip-path", "url(#artboard-object-clip)");
     const frame = machineFrame(currentDocument);
     renderRuler(byId("ruler-x"), widthMm, false, frame.originMm.xMm !== 0);
     renderRuler(byId("ruler-y"), heightMm, true, frame.originMm.yMm !== 0);

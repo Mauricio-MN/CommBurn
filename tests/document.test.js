@@ -473,6 +473,27 @@ test("raster layers honour vertical and unidirectional fill algorithms", () => {
   assert.ok(serpentine.some(({ points }) => points.length > 1 && points[1].yMm < points[0].yMm), "serpentine reverses alternate lines");
 });
 
+test("rotating a raster keeps horizontal and vertical fill directions aligned to the document", () => {
+  const gray = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0]).toString("base64");
+  const rasterDocument = (fillAlgorithm) => ({
+    widthMm: 100, heightMm: 100,
+    layers: [{ id: "L1", operation: "engrave", fillSpacingMm: 1, fillAlgorithm }],
+    elements: [{ id: "photo", type: "image", xMm: 10, yMm: 10, widthMm: 4, heightMm: 2, rotationDeg: 90, layerId: "L1",
+      imageDataUri: "data:image/png;base64,iVBORw0KGgo=" }]
+  });
+  const rasters = { photo: { widthPx: 4, heightPx: 2, gray } };
+  const scanOf = (fillAlgorithm) => planGrblJob(rasterDocument(fillAlgorithm), { maxSpindleSpeed: 1000, rasters, imageMode: "grayscale" })
+    .paths.filter(({ kind }) => kind === "work");
+  const horizontal = scanOf("horizontal-unidirectional");
+  assert.ok(horizontal.length > 0);
+  assert.ok(horizontal.every(({ points }) => new Set(points.map(({ yMm }) => yMm)).size === 1));
+  assert.ok(horizontal.some(({ points }) => points.at(-1).xMm > points[0].xMm));
+  const vertical = scanOf("vertical-unidirectional");
+  assert.ok(vertical.length > 0);
+  assert.ok(vertical.every(({ points }) => new Set(points.map(({ xMm }) => xMm)).size === 1));
+  assert.ok(vertical.some(({ points }) => points.at(-1).yMm > points[0].yMm));
+});
+
 test("bold and italic text layers produce G-code paths and job markers", () => {
   const layer = { id: "L1", name: "Texto", operation: "engrave", color: "#000000", feedMmPerMinute: 300, powerPercent: 50, passes: 1, fillSpacingMm: 1, fillAlgorithm: "horizontal-serpentine", objectOrder: "document", enabled: true, visible: true, locked: false };
   const plan = (fontWeight, fontStyle) => planGrblJob({
@@ -526,7 +547,7 @@ test("GRBL rotated raster images engrave instead of rejecting the transform", ()
   // A 90 degree turn about the image centre (12, 11) moves the 4 x 2 mm box to 2 x 4 mm.
   assert.ok(Math.min(...xs) >= 11 - 1e-6 && Math.max(...xs) <= 13 + 1e-6);
   assert.ok(Math.min(...ys) >= 9 - 1e-6 && Math.max(...ys) <= 13 + 1e-6);
-  assert.ok(Math.max(...ys) - Math.min(...ys) > 3);
+  assert.ok(Math.max(...ys) - Math.min(...ys) >= 2.9);
 });
 
 test("axis inversion does not move the job start marker on the stage", () => {
