@@ -162,7 +162,7 @@ span.origin-dot { display: block; width: 8px; height: 8px; border: 0; background
 .stage { position: relative; display: grid; flex: 1; place-items: start center; min-height: 0; overflow: auto; padding: 10px 24px 24px; background-color: #f4f6fa; background-image: radial-gradient(#dce2eb .8px, transparent .8px); background-size: 18px 18px; }
 .stage.is-grid { background-image: linear-gradient(to right, #cfd8e4 1px, transparent 1px), linear-gradient(to bottom, #cfd8e4 1px, transparent 1px); background-size: var(--grid-step, 20px) var(--grid-step, 20px); background-position: var(--grid-x, 0) var(--grid-y, 0); background-attachment: local; }
 .board-frame { display: grid; grid-template-areas: ". x" "y board"; grid-template-columns: 42px minmax(0, 1fr); grid-template-rows: 27px auto; align-items: stretch; min-width: 0; }
-.artboard { grid-area: board; display: block; width: 100%; height: auto; aspect-ratio: var(--doc-ratio, 3 / 2); overflow: hidden; background: var(--artboard-bg, #ffffff); border: 1px solid #dce3ed; box-shadow: 0 9px 28px rgb(47 64 96 / 12%); touch-action: none; }
+.artboard { grid-area: board; display: block; width: 100%; height: auto; aspect-ratio: var(--doc-ratio, 3 / 2); overflow: visible; background: var(--artboard-bg, #ffffff); border: 1px solid #dce3ed; box-shadow: 0 9px 28px rgb(47 64 96 / 12%); touch-action: none; }
 .stage-background-field { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; }
 .stage-background-field input { width: 28px; height: 22px; padding: 0; border: 1px solid #c9d2df; border-radius: 4px; background: none; cursor: pointer; }
 .artboard [data-id] { cursor: pointer; pointer-events: all; }

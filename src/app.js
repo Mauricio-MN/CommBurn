@@ -653,6 +653,7 @@ function updateSelected(patch, saveHistory = true, refreshInspector = true) {
 const rasterPreview = new RasterPreview(artboard, objects);
 // Set when a drag ends; the next model update keeps the already-shifted nodes instead of rebuilding them.
 let movePreviewPendingDrop = false;
+let movedNodesNeedTransformRefresh = false;
 
 let snapEnabled = false;
 
@@ -722,6 +723,7 @@ function updateMany(updates, saveHistory = true) {
     currentDocument = createDocument({ ...readDocument(), elements });
     if (selectedIds.length === 1) syncInspector();
     if (dropped) {
+      movedNodesNeedTransformRefresh = true;
       renderJobMarkers(currentDocument);
       renderSelectionStatus();
       drawSizeHandles();
@@ -1293,6 +1295,7 @@ function renderPreview() {
       return imported;
     });
     objects.replaceChildren(...nodes);
+    movedNodesNeedTransformRefresh = false;
     void rasterPreview.showSelection(selectedIds);
     renderJobMarkers(currentDocument);
     updateSelectionControls();
@@ -3493,6 +3496,9 @@ new CanvasController(artboard, {
   getDocument: () => currentDocument,
   getTool: () => activeTool,
   getSelectedIds: () => [...selectedIds],
+  prepareElementTransform: () => {
+    if (movedNodesNeedTransformRefresh) renderPreview();
+  },
   select: selectObjectWithOptions,
   selectMany: selectObjects,
   deselect: () => selectObject(null),

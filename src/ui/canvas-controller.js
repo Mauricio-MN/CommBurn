@@ -154,6 +154,7 @@ export class CanvasController {
   }
 
   beginHandleResize(event, handle, tool = "size") {
+    this.callbacks.prepareElementTransform?.();
     const document = this.callbacks.getDocument();
     const selectedIds = new Set(this.callbacks.getSelectedIds());
     const selected = document.elements.filter((candidate) => selectedIds.has(candidate.id));
@@ -178,6 +179,7 @@ export class CanvasController {
     if (event.button !== 0) return;
     const tool = this.callbacks.getTool();
     if (event.target.closest("[data-rotate-handle]") && tool === "transform") {
+      this.callbacks.prepareElementTransform?.();
       const document = this.callbacks.getDocument();
       const selectedIds = new Set(this.callbacks.getSelectedIds());
       const selected = document.elements.filter((candidate) => selectedIds.has(candidate.id));

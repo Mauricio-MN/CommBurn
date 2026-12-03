@@ -639,6 +639,7 @@ test("desktop transform combines move, resize and rotate while mobile keeps sepa
   await page.goto(server.url, { waitUntil: "load" });
   const activeTool = () => page.locator("#action-toolbar").getAttribute("data-active-tool");
   assert.equal(await page.locator('#action-toolbar [data-tool="transform"]').isVisible(), true);
+  assert.equal(await page.locator("#artboard").evaluate((artboard) => getComputedStyle(artboard).overflow), "visible");
   for (const id of ["move", "size", "rotate"]) {
     assert.equal(await page.locator(`#action-toolbar [data-tool="${id}"]`).isVisible(), false, `${id} is combined on desktop`);
   }
@@ -656,7 +657,28 @@ test("desktop transform combines move, resize and rotate while mobile keeps sepa
   const object = page.locator('#objects [data-id="box"]');
   await object.waitFor();
   await object.click();
+  const initialObjectBox = await object.boundingBox();
+  assert.ok(initialObjectBox);
+  const initialMovePoint = { x: initialObjectBox.x + initialObjectBox.width / 2, y: initialObjectBox.y + initialObjectBox.height / 2 };
+  await page.mouse.move(initialMovePoint.x, initialMovePoint.y);
+  await page.mouse.down();
+  await page.mouse.move(initialMovePoint.x + 24, initialMovePoint.y + 12, { steps: 3 });
+  await page.mouse.up();
+  await page.waitForFunction(() => /translate\(/.test(document.querySelector('#objects [data-id="box"]')?.getAttribute("transform") ?? ""));
   assert.equal(await page.locator("#size-handles [data-size-handle]").count(), 8);
+  const moveGeometry = await page.evaluate(() => {
+    const rect = (node) => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    return {
+      object: rect(document.querySelector('#objects [data-id="box"]')),
+      frame: rect(document.querySelector("#size-handles .size-box"))
+    };
+  });
+  for (const axis of ["x", "y", "width", "height"]) {
+    assert.ok(Math.abs(moveGeometry.object[axis] - moveGeometry.frame[axis]) < 2, `moved object ${axis} stays aligned`);
+  }
   const rotationHandle = page.locator("#size-handles [data-rotate-handle]");
   assert.equal(await rotationHandle.count(), 1);
   const handleBox = await rotationHandle.boundingBox();
@@ -771,6 +793,27 @@ test("desktop transform combines move, resize and rotate while mobile keeps sepa
   for (const axis of ["x", "y", "width", "height"]) {
     assert.ok(Math.abs(movedGeometry.object[axis] - movedGeometry.frame[axis]) < 2, `moved frame ${axis} stays aligned`);
   }
+
+  await page.locator("#svg-file-input").setInputFiles({
+    name: "transform-outside-board.commburn.json", mimeType: "application/json",
+    buffer: Buffer.from(serializeProject({
+      widthMm: 100,
+      heightMm: 80,
+      layers: [{ id: "layer" }],
+      elements: [{ id: "outside", type: "rect", xMm: 90, yMm: 20, widthMm: 30, heightMm: 20, layerId: "layer" }]
+    }))
+  });
+  const outsideObject = page.locator('#objects [data-id="outside"]');
+  await outsideObject.waitFor();
+  await page.waitForFunction(() => document.querySelector("#job-markers")?.children.length > 0);
+  const outsideGeometry = await page.evaluate(() => {
+    const artboard = document.querySelector("#artboard").getBoundingClientRect();
+    const object = document.querySelector('#objects [data-id="outside"]').getBoundingClientRect();
+    const markerCount = document.querySelector("#job-markers").children.length;
+    return { artboardRight: artboard.right, objectRight: object.right, markerCount };
+  });
+  assert.ok(outsideGeometry.objectRight > outsideGeometry.artboardRight);
+  assert.ok(outsideGeometry.markerCount > 0, "job markers remain rendered alongside out-of-bounds objects");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#mobile-panels-toggle").click();
