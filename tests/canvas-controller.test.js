@@ -149,6 +149,112 @@ test("cancelling a move restores the preview without committing a model update",
   }
 });
 
+test("the transform tool moves the selection by dragging the object", () => {
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  try {
+    const element = { id: "box", type: "rect", xMm: 10, yMm: 20, widthMm: 5, heightMm: 5, layerId: "layer" };
+    const updates = [];
+    const svg = {
+      querySelector: () => ({}), addEventListener() {}, setPointerCapture() {},
+      createSVGPoint: () => ({ matrixTransform() { return { x: this.x, y: this.y }; } }),
+      getScreenCTM: () => ({ inverse: () => ({}) })
+    };
+    const controller = new CanvasController(svg, {
+      getTool: () => "transform",
+      getDocument: () => ({ elements: [element], layers: [{ id: "layer", locked: false }] }),
+      getSelectedIds: () => ["box"],
+      select() {},
+      previewMove() {},
+      clearMovePreview() {},
+      updateMany: (changes) => updates.push(changes),
+      commit() {}
+    });
+    const event = (clientX, clientY) => ({
+      button: 0, pointerId: 1, clientX, clientY, shiftKey: false,
+      target: { closest: (selector) => selector === "[data-id]" ? { dataset: { id: "box" } } : null },
+      preventDefault() {}
+    });
+    controller.onPointerDown(event(40, 50));
+    controller.onPointerMove(event(47, 44));
+    controller.onPointerUp(event(47, 44));
+    assert.deepEqual(updates, [[{ id: "box", patch: { xMm: 17, yMm: 14 } }]]);
+  } finally {
+    delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
+  }
+});
+
+test("the transform tool resizes from a corner handle while preserving proportions", () => {
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  try {
+    const element = { id: "box", type: "rect", xMm: 10, yMm: 20, widthMm: 5, heightMm: 5, layerId: "layer" };
+    const updates = [];
+    const svg = {
+      querySelector: () => ({}), addEventListener() {}, setPointerCapture() {},
+      createSVGPoint: () => ({ matrixTransform() { return { x: this.x, y: this.y }; } }),
+      getScreenCTM: () => ({ inverse: () => ({}) })
+    };
+    const controller = new CanvasController(svg, {
+      getTool: () => "transform",
+      getDocument: () => ({ elements: [element], layers: [{ id: "layer", locked: false }] }),
+      getSelectedIds: () => ["box"],
+      previewMatrix() {},
+      clearMovePreview() {},
+      updateMany: (changes) => updates.push(changes),
+      commit() {}
+    });
+    const event = (clientX, clientY) => ({
+      button: 0, pointerId: 1, clientX, clientY, shiftKey: false,
+      target: { closest: (selector) => selector === "[data-size-handle]" ? { dataset: { sizeHandle: "se" } } : null },
+      preventDefault() {}
+    });
+    controller.onPointerDown(event(15, 25));
+    controller.onPointerMove(event(20, 30));
+    controller.onPointerUp(event(20, 30));
+    assert.deepEqual(updates, [[{ id: "box", patch: { xMm: 10, yMm: 20, widthMm: 10, heightMm: 10 } }]]);
+  } finally {
+    delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
+  }
+});
+
+test("the transform rotation handle applies rotation around the selected object center", () => {
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  try {
+    const element = { id: "box", type: "rect", xMm: 10, yMm: 20, widthMm: 5, heightMm: 5, layerId: "layer" };
+    const updates = [];
+    const svg = {
+      querySelector: () => ({}), addEventListener() {}, setPointerCapture() {},
+      createSVGPoint: () => ({ matrixTransform() { return { x: this.x, y: this.y }; } }),
+      getScreenCTM: () => ({ inverse: () => ({}) })
+    };
+    const controller = new CanvasController(svg, {
+      getTool: () => "transform",
+      getDocument: () => ({ elements: [element], layers: [{ id: "layer", locked: false }] }),
+      getSelectedIds: () => ["box"],
+      update: (id, patch) => updates.push({ id, patch }),
+      previewElement() {},
+      clearMovePreview() {},
+      commit() {}
+    });
+    const event = (clientX, clientY, rotating = false) => ({
+      button: 0, pointerId: 1, clientX, clientY, shiftKey: false,
+      target: { closest: (selector) => selector === "[data-rotate-handle]" && rotating ? { dataset: {} } : null },
+      preventDefault() {}
+    });
+    controller.onPointerDown(event(12.5, 17.5, true));
+    controller.onPointerMove(event(17.5, 22.5));
+    controller.onPointerUp(event(17.5, 22.5));
+    assert.deepEqual(updates, [{ id: "box", patch: { rotationDeg: 90 } }]);
+  } finally {
+    delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
+  }
+});
+
 
 test("a drag keeps the job markers on the moved object without rebuilding the model mid-drag", async () => {
   const { createDocument, jobReferencePoints } = await import("../src/core/document.js");

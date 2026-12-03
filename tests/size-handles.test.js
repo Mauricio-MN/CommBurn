@@ -76,7 +76,7 @@ test("an image patch from the size tool is accepted by the document model", () =
   assert.equal(resized.elements[0].preserveAspectRatio, "none");
 });
 
-test("the handle layer draws a box, four edge strips and eight grips sized in screen pixels", () => {
+test("the handle layer draws eight box grips sized in screen pixels", () => {
   const created = [];
   globalThis.document = {
     createElementNS: () => {
@@ -91,11 +91,14 @@ test("the handle layer draws a box, four edge strips and eight grips sized in sc
     assert.equal(group.children.length, 0);
     renderSizeHandles(group, box, 0.5);
     const handles = group.children.map((node) => node.attributes.get("data-size-handle")).filter(Boolean);
-    assert.equal(group.children.length, 13);
-    assert.deepEqual([...handles].sort(), ["e", "e", "n", "n", "ne", "nw", "s", "s", "se", "sw", "w", "w"]);
+    assert.equal(group.children.length, 9);
+    assert.deepEqual([...handles].sort(), ["e", "n", "ne", "nw", "s", "se", "sw", "w"]);
     const grip = group.children.find((node) => node.attributes.get("class") === "size-grip" && node.attributes.get("data-size-handle") === "se");
     assert.equal(grip.attributes.get("width"), "4.5");
     assert.equal(grip.attributes.get("x"), String(30 - 2.25));
+    renderSizeHandles(group, box, 0.5, { rotation: true });
+    assert.equal(group.children.length, 11);
+    assert.ok(group.children.some((node) => node.attributes.get("data-rotate-handle") === ""));
   } finally {
     delete globalThis.document;
   }

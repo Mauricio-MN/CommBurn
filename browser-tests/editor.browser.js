@@ -231,9 +231,8 @@ async function scrollSidebarWithoutRedraw(page) {
 async function startDrag(page) {
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press("Control+A");
-  await page.locator('button[data-tool-group="transform"]').click();
-  await page.locator('button[data-tool="move"]').click();
-  const first = page.locator("#objects [data-id]").first();
+  await page.locator('button[data-tool="transform"]').click();
+  const first = page.locator("#objects [data-id]").nth(255);
   await first.scrollIntoViewIfNeeded();
   const box = await first.boundingBox();
   assert.ok(box && box.width > 0 && box.height > 0);
@@ -426,9 +425,8 @@ test("interleaved selection uses separate raster runs without moving other objec
   await page.mouse.move(end.x, end.y, { steps: 3 });
   await page.mouse.up();
   await page.waitForFunction(() => document.querySelectorAll("#objects [data-id].selected").length === 20, null, { timeout: ACTION_TIMEOUT_MS });
-  await page.locator('button[data-tool-group="transform"]').click();
-  await page.locator('button[data-tool="move"]').click();
-  const box = await page.locator('#objects [data-id="rect-0"]').boundingBox();
+  await page.locator('button[data-tool="transform"]').click();
+  const box = await page.locator('#objects [data-id="rect-1"]').boundingBox();
   assert.ok(box);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
@@ -633,35 +631,55 @@ test("a running job without its original plan is not replaced with the current d
   assert.equal(await page.locator("#machine-preview-dialog").isVisible(), false);
 });
 
-test("transform group reveals its modes, keeps M/S/R/W shortcuts and hides them for other tools", { timeout: 30_000 }, async (t) => {
+test("desktop transform combines move, resize and rotate while mobile keeps separate tools", { timeout: 30_000 }, async (t) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   t.after(() => context.close());
   const page = await context.newPage();
   page.setDefaultTimeout(ACTION_TIMEOUT_MS);
   await page.goto(server.url, { waitUntil: "load" });
-  const group = page.locator('#action-toolbar [data-tool-group="transform"]');
-  const modes = page.locator("#action-toolbar .transform-modes");
   const activeTool = () => page.locator("#action-toolbar").getAttribute("data-active-tool");
-  assert.equal(await modes.isVisible(), false);
-  assert.equal(await group.getAttribute("aria-pressed"), "false");
+  assert.equal(await page.locator('#action-toolbar [data-tool="transform"]').isVisible(), true);
+  for (const id of ["move", "size", "rotate"]) {
+    assert.equal(await page.locator(`#action-toolbar [data-tool="${id}"]`).isVisible(), false, `${id} is combined on desktop`);
+  }
+  await page.locator('#action-toolbar [data-tool="transform"]').click();
+  assert.equal(await activeTool(), "transform");
+  await page.locator("#svg-file-input").setInputFiles({
+    name: "transform.commburn.json", mimeType: "application/json",
+    buffer: Buffer.from(serializeProject({
+      widthMm: 100,
+      heightMm: 80,
+      layers: [{ id: "layer" }],
+      elements: [{ id: "box", type: "rect", xMm: 20, yMm: 20, widthMm: 30, heightMm: 20, layerId: "layer" }]
+    }))
+  });
+  const object = page.locator('#objects [data-id="box"]');
+  await object.waitFor();
+  await object.click();
+  assert.equal(await page.locator("#size-handles [data-size-handle]").count(), 8);
+  const rotationHandle = page.locator("#size-handles [data-rotate-handle]");
+  assert.equal(await rotationHandle.count(), 1);
+  const handleBox = await rotationHandle.boundingBox();
+  const objectBox = await object.boundingBox();
+  assert.ok(handleBox && objectBox);
+  const start = { x: handleBox.x + handleBox.width / 2, y: handleBox.y + handleBox.height / 2 };
+  const center = { x: objectBox.x + objectBox.width / 2, y: objectBox.y + objectBox.height / 2 };
+  const radius = Math.hypot(start.x - center.x, start.y - center.y);
+  const angle = Math.atan2(start.y - center.y, start.x - center.x) + Math.PI / 2;
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(center.x + radius * Math.cos(angle), center.y + radius * Math.sin(angle), { steps: 3 });
+  await page.mouse.up();
+  await page.waitForFunction(() => /rotate\(/.test(document.querySelector('#objects [data-id="box"]')?.getAttribute("transform") ?? ""));
 
-  await group.click();
-  assert.equal(await modes.isVisible(), true);
-  assert.equal(await group.getAttribute("aria-pressed"), "true");
-  assert.equal(await activeTool(), "move");
-
-  await page.locator("body").click({ position: { x: 5, y: 5 } });
-  await page.keyboard.press("r");
-  assert.equal(await activeTool(), "rotate");
-  assert.equal(await page.locator('#action-toolbar .transform-modes [data-tool="rotate"]').getAttribute("aria-pressed"), "true");
-  assert.equal(await modes.isVisible(), true);
-
-  await page.keyboard.press("w");
-  assert.equal(await activeTool(), "warp");
-  assert.equal(await group.getAttribute("aria-pressed"), "true");
-
-  await page.locator('#action-toolbar [data-tool="select"]').click();
-  assert.equal(await activeTool(), "select");
-  assert.equal(await modes.isVisible(), false);
-  assert.equal(await group.getAttribute("aria-pressed"), "false");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("#mobile-panels-toggle").click();
+  await page.locator(".sidebar.is-open").waitFor();
+  assert.equal(await page.locator('#action-toolbar [data-tool="transform"]').isVisible(), false);
+  for (const id of ["move", "size", "rotate"]) {
+    const tool = page.locator(`#action-toolbar [data-tool="${id}"]`);
+    assert.equal(await tool.isVisible(), true, `${id} remains a separate mobile tool`);
+    await tool.click();
+    assert.equal(await activeTool(), id);
+  }
 });

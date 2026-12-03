@@ -7,7 +7,6 @@ export const SIZE_HANDLES = Object.freeze({
 
 const MIN_SIZE_MM = 0.1;
 const GRIP_PX = 9;
-const EDGE_PX = 10;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 export function isCornerHandle(handle) {
@@ -73,9 +72,8 @@ export function scaleElementPatch(element, start, bounds, sx, sy) {
   return patch;
 }
 
-// Draws the box, invisible grab strips along the four edges, and the eight grips. Sizes are in
-// screen pixels, so `mmPerPixel` converts them to the drawing's millimetres at the current zoom.
-export function renderSizeHandles(group, bounds, mmPerPixel = 1) {
+// Sizes are in screen pixels, so `mmPerPixel` converts them to the drawing's millimetres at the current zoom.
+export function renderSizeHandles(group, bounds, mmPerPixel = 1, { rotation = false } = {}) {
   group.replaceChildren();
   if (!bounds) return;
   const make = (className, attributes) => {
@@ -87,17 +85,7 @@ export function renderSizeHandles(group, bounds, mmPerPixel = 1) {
   const width = bounds.right - bounds.left;
   const height = bounds.bottom - bounds.top;
   const grip = GRIP_PX * mmPerPixel;
-  const edge = EDGE_PX * mmPerPixel;
   const nodes = [make("size-box", { x: bounds.left, y: bounds.top, width, height })];
-  const strips = {
-    n: { x: bounds.left, y: bounds.top - edge / 2, width, height: edge },
-    s: { x: bounds.left, y: bounds.bottom - edge / 2, width, height: edge },
-    w: { x: bounds.left - edge / 2, y: bounds.top, width: edge, height },
-    e: { x: bounds.right - edge / 2, y: bounds.top, width: edge, height }
-  };
-  for (const [handle, rectangle] of Object.entries(strips)) {
-    nodes.push(make("size-edge", { ...rectangle, "data-size-handle": handle }));
-  }
   for (const [handle, spec] of Object.entries(SIZE_HANDLES)) {
     nodes.push(make("size-grip", {
       x: bounds.left + width * spec.x - grip / 2,
@@ -106,6 +94,23 @@ export function renderSizeHandles(group, bounds, mmPerPixel = 1) {
       height: grip,
       "data-size-handle": handle
     }));
+  }
+  if (rotation) {
+    const centerX = bounds.left + width / 2;
+    const rotationY = bounds.top - 24 * mmPerPixel;
+    const stem = document.createElementNS(SVG_NS, "line");
+    stem.setAttribute("class", "rotate-stem");
+    stem.setAttribute("x1", String(centerX));
+    stem.setAttribute("y1", String(bounds.top));
+    stem.setAttribute("x2", String(centerX));
+    stem.setAttribute("y2", String(rotationY));
+    const handle = document.createElementNS(SVG_NS, "circle");
+    handle.setAttribute("class", "rotate-grip");
+    handle.setAttribute("cx", String(centerX));
+    handle.setAttribute("cy", String(rotationY));
+    handle.setAttribute("r", String(5 * mmPerPixel));
+    handle.setAttribute("data-rotate-handle", "");
+    nodes.push(stem, handle);
   }
   group.append(...nodes);
 }

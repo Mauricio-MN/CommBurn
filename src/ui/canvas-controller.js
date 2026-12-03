@@ -78,7 +78,7 @@ export class CanvasController {
     this.callbacks.contextMenu?.({ id: node.dataset.id, clientX: event.clientX, clientY: event.clientY });
   }
 
-  beginHandleResize(event, handle) {
+  beginHandleResize(event, handle, tool = "size") {
     const document = this.callbacks.getDocument();
     const selectedIds = new Set(this.callbacks.getSelectedIds());
     const selected = document.elements.filter((candidate) => selectedIds.has(candidate.id));
@@ -90,7 +90,7 @@ export class CanvasController {
     this.interaction = {
       type: "resize",
       pointerId: event.pointerId,
-      tool: "size",
+      tool,
       handle,
       selected,
       startBounds: getSelectionBounds(selected)
@@ -101,13 +101,40 @@ export class CanvasController {
 
   onPointerDown(event) {
     if (event.button !== 0) return;
+    const tool = this.callbacks.getTool();
+    if (event.target.closest("[data-rotate-handle]") && tool === "transform") {
+      const document = this.callbacks.getDocument();
+      const selectedIds = new Set(this.callbacks.getSelectedIds());
+      const selected = document.elements.filter((candidate) => selectedIds.has(candidate.id));
+      if (selected.length !== 1) return;
+      const element = selected[0];
+      if (document.layers.find((layer) => layer.id === element.layerId)?.locked) {
+        this.callbacks.notify("Desbloqueie todas as camadas selecionadas antes de transformar os objetos.");
+        return;
+      }
+      const center = getCenter(element);
+      const startPoint = toCanvasPoint(this.svg, event);
+      this.interaction = {
+        type: "transform",
+        pointerId: event.pointerId,
+        id: element.id,
+        selected,
+        tool: "rotate",
+        center,
+        startPoint,
+        startAngle: angleBetween(center, startPoint),
+        startRotation: element.rotationDeg ?? 0
+      };
+      this.svg.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
     const handle = event.target.closest("[data-size-handle]")?.dataset?.sizeHandle;
-    if (handle && this.callbacks.getTool() === "size") {
-      this.beginHandleResize(event, handle);
+    if (handle && ["size", "transform"].includes(tool)) {
+      this.beginHandleResize(event, handle, tool);
       return;
     }
     const node = event.target.closest("[data-id]");
-    const tool = this.callbacks.getTool();
     if (!node) {
       if (["select", "edit"].includes(tool)) {
         this.interaction = {
@@ -142,7 +169,7 @@ export class CanvasController {
     if (!selectedIds.includes(id)) return;
     const selectedSet = new Set(selectedIds);
     const selected = document.elements.filter((candidate) => selectedSet.has(candidate.id));
-    if (!["move", "size"].includes(tool) && selected.length > 1) {
+    if (!["move", "size", "transform"].includes(tool) && selected.length > 1) {
       this.callbacks.notify("Rotação e distorção de vários objetos ainda não estão disponíveis.");
       return;
     }
@@ -233,7 +260,7 @@ export class CanvasController {
     const deltaX = point.x - action.startPoint.x;
     const deltaY = point.y - action.startPoint.y;
 
-    if (action.tool === "move") {
+    if (action.tool === "move" || action.tool === "transform") {
       // Dragging only shifts the drawn objects; the document is updated once on release.
       const snapped = this.callbacks.snapMoveDelta?.(action.selected.map((element) => element.id), action.startBounds, { x: deltaX, y: deltaY }) ?? { x: deltaX, y: deltaY };
       action.delta = snapped;
@@ -285,7 +312,17 @@ export class CanvasController {
       }
       return;
     }
-    if (action.tool === "move") {
+    if (action.type === "resize") {
+      this.callbacks.clearMovePreview({ cancelled });
+      if (cancelled) return;
+      if (action.resize) {
+        const { bounds, sx, sy } = action.resize;
+        this.callbacks.updateMany(action.selected.map((element) => ({
+          id: element.id,
+          patch: scaleElementPatch(element, action.startBounds, bounds, sx, sy)
+        })), false);
+      }
+    } else if (action.tool === "move" || action.tool === "transform") {
       this.callbacks.clearMovePreview({ cancelled });
       if (cancelled) return;
       if (action.delta) {
@@ -302,13 +339,7 @@ export class CanvasController {
     } else if (action.tool === "size") {
       this.callbacks.clearMovePreview({ cancelled });
       if (cancelled) return;
-      if (action.resize) {
-        const { bounds, sx, sy } = action.resize;
-        this.callbacks.updateMany(action.selected.map((element) => ({
-          id: element.id,
-          patch: scaleElementPatch(element, action.startBounds, bounds, sx, sy)
-        })), false);
-      } else if (action.scale != null) {
+      if (action.scale != null) {
         this.callbacks.updateMany(action.selected.map((element) => ({
           id: element.id,
           patch: scaleElementAboutCenter(element, action.center, action.scale)

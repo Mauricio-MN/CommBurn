@@ -495,7 +495,7 @@ export default Object.freeze({
       edit: { label: "Editar", description: "Selecione um objeto e edite suas propriedades numéricas." },
       rotate: { label: "Rotacionar", description: "Arraste ao redor do objeto para definir seu ângulo." },
       warp: { label: "Distorcer", description: "Arraste para distorcer; use os campos para ajustes precisos." },
-      transform: { label: "Transformar", description: "Mover, redimensionar, girar ou distorcer. Escolha o modo abaixo; M, S, R e W trocam de modo." },
+      transform: { label: "Transformar", description: "Arraste o objeto para mover, use as alças para redimensionar e a alça acima da caixa para girar." },
       shortcut: "Atalho {key}.",
       status: "{tool}: {description} {shortcut}"
     }

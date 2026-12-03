@@ -437,12 +437,14 @@ function updateGridBackground() {
   stage.style.setProperty("--grid-y", `${wrap(originY)}px`);
 }
 
-// The size tool shows a box with grab handles around the selection; their size follows the zoom.
+// Transform and size tools show a box with grab handles around the selection.
 function drawSizeHandles(bounds = null) {
   const ids = new Set(selectedIds);
-  const selected = activeTool === "size" ? currentDocument.elements.filter((element) => ids.has(element.id)) : [];
+  const selected = ["size", "transform"].includes(activeTool) ? currentDocument.elements.filter((element) => ids.has(element.id)) : [];
   const pixelsPerMm = artboard.getScreenCTM?.()?.a;
-  renderSizeHandles(sizeHandles, bounds ?? (selected.length ? getSelectionBounds(selected) : null), pixelsPerMm > 0 ? 1 / pixelsPerMm : 1);
+  renderSizeHandles(sizeHandles, bounds ?? (selected.length ? getSelectionBounds(selected) : null), pixelsPerMm > 0 ? 1 / pixelsPerMm : 1, {
+    rotation: activeTool === "transform" && selected.length === 1
+  });
 }
 
 // Rotate and warp: the node takes the transform the renderer would give the changed object, so the drag stays cheap.

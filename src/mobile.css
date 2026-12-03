@@ -2,6 +2,10 @@
    Carregada depois de styles.css; não altera o layout de desktop. */
 
 @media (max-width: 620px), (hover: none) and (pointer: coarse) {
+  .tool-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tool-button[data-tool="transform"] { display: none; }
+  .tool-button[data-tool="move"], .tool-button[data-tool="size"], .tool-button[data-tool="rotate"] { display: grid; }
+
   :root {
     --mobile-accent: #ef9b35;
     --mobile-accent-strong: #ff7a00;

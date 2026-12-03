@@ -494,7 +494,7 @@ export default Object.freeze({
       edit: { label: "Edit", description: "Select an object and edit its numeric properties." },
       rotate: { label: "Rotate", description: "Drag around the object to set its angle." },
       warp: { label: "Warp", description: "Drag to warp; use fields for precise adjustments." },
-      transform: { label: "Transform", description: "Move, resize, rotate or warp. Pick the mode below; M, S, R and W switch modes." },
+      transform: { label: "Transform", description: "Drag the object to move it, use the handles to resize, and the handle above the box to rotate." },
       shortcut: "Shortcut {key}.",
       status: "{tool}: {description} {shortcut}"
     }
