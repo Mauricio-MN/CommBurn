@@ -265,6 +265,11 @@ export class CanvasController {
       const snapped = this.callbacks.snapMoveDelta?.(action.selected.map((element) => element.id), action.startBounds, { x: deltaX, y: deltaY }) ?? { x: deltaX, y: deltaY };
       action.delta = snapped;
       this.callbacks.previewMove(action.selected.map((element) => element.id), snapped.x, snapped.y);
+      this.callbacks.previewHandlesTransform?.({
+        dxMm: snapped.x,
+        dyMm: snapped.y,
+        rotationDeg: action.selected.length === 1 ? action.selected[0].rotationDeg ?? 0 : 0
+      });
     } else if (action.tool === "size") {
       // The drag only transforms the selected nodes; the document is rebuilt once on release.
       const currentDistance = Math.hypot(point.x - action.center.xMm, point.y - action.center.yMm);
@@ -277,6 +282,11 @@ export class CanvasController {
       const normalizedDelta = ((angleDelta + 180) % 360 + 360) % 360 - 180;
       action.patch = { rotationDeg: action.startRotation + normalizedDelta };
       this.callbacks.previewElement?.(action.id, action.patch);
+      this.callbacks.previewHandlesTransform?.({
+        rotationDeg: action.patch.rotationDeg,
+        centerX: action.center.xMm,
+        centerY: action.center.yMm
+      });
     } else if (action.tool === "warp") {
       action.patch = {
         skewXDeg: clampWarp(action.startSkewX + deltaX / action.scaleMm * 30),

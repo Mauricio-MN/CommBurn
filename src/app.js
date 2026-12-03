@@ -438,12 +438,22 @@ function updateGridBackground() {
 }
 
 // Transform and size tools show a box with grab handles around the selection.
-function drawSizeHandles(bounds = null) {
+function drawSizeHandles(bounds = null, previewTransform = null) {
   const ids = new Set(selectedIds);
   const selected = ["size", "transform"].includes(activeTool) ? currentDocument.elements.filter((element) => ids.has(element.id)) : [];
   const pixelsPerMm = artboard.getScreenCTM?.()?.a;
+  const element = selected.length === 1 ? selected[0] : null;
+  const centerX = element?.type === "text" ? element.xMm : element ? element.xMm + element.widthMm / 2 : 0;
+  const centerY = element?.type === "text" ? element.yMm : element ? element.yMm + element.heightMm / 2 : 0;
+  const transform = previewTransform ?? {
+    rotationDeg: element?.rotationDeg ?? 0,
+    centerX,
+    centerY
+  };
+  const transformAttribute = `translate(${transform.dxMm ?? 0} ${transform.dyMm ?? 0}) translate(${transform.centerX ?? centerX} ${transform.centerY ?? centerY}) rotate(${transform.rotationDeg ?? 0}) translate(${- (transform.centerX ?? centerX)} ${- (transform.centerY ?? centerY)})`;
   renderSizeHandles(sizeHandles, bounds ?? (selected.length ? getSelectionBounds(selected) : null), pixelsPerMm > 0 ? 1 / pixelsPerMm : 1, {
-    rotation: activeTool === "transform" && selected.length === 1
+    rotation: activeTool === "transform" && selected.length === 1,
+    transform: selected.length ? transformAttribute : ""
   });
 }
 
@@ -687,6 +697,7 @@ function clearMovePreview(options) {
   const hadMove = Boolean(rasterPreview.move);
   movePreviewPendingDrop = rasterPreview.finish(options);
   if (hadMove) void rasterPreview.showSelection(selectedIds);
+  drawSizeHandles();
 }
 
 function updateMany(updates, saveHistory = true) {
@@ -711,6 +722,7 @@ function updateMany(updates, saveHistory = true) {
     if (dropped) {
       renderJobMarkers(currentDocument);
       renderSelectionStatus();
+      drawSizeHandles();
     } else {
       renderPreview();
     }
@@ -3496,6 +3508,7 @@ new CanvasController(artboard, {
   },
   updateMany: (updates) => updateMany(updates, false),
   previewMove: previewMoveSelection,
+  previewHandlesTransform: (transform) => drawSizeHandles(null, transform),
   snapMoveDelta,
   previewMatrix: previewMatrixSelection,
   previewElement: previewElementSelection,

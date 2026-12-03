@@ -666,11 +666,31 @@ test("desktop transform combines move, resize and rotate while mobile keeps sepa
   const center = { x: objectBox.x + objectBox.width / 2, y: objectBox.y + objectBox.height / 2 };
   const radius = Math.hypot(start.x - center.x, start.y - center.y);
   const angle = Math.atan2(start.y - center.y, start.x - center.x) + Math.PI / 2;
+  const initialFrameTransform = await page.locator("#size-handles").getAttribute("transform");
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(center.x + radius * Math.cos(angle), center.y + radius * Math.sin(angle), { steps: 3 });
+  const rotatingFrameTransform = await page.locator("#size-handles").getAttribute("transform");
+  assert.notEqual(rotatingFrameTransform, initialFrameTransform);
   await page.mouse.up();
   await page.waitForFunction(() => /rotate\(/.test(document.querySelector('#objects [data-id="box"]')?.getAttribute("transform") ?? ""));
+  assert.match(await page.locator("#size-handles").getAttribute("transform"), /rotate\(/);
+
+  const corner = page.locator('#size-handles [data-size-handle="nw"]');
+  const beforeMove = await corner.boundingBox();
+  const movedObject = await object.boundingBox();
+  assert.ok(beforeMove && movedObject);
+  const moveStart = { x: movedObject.x + movedObject.width / 2, y: movedObject.y + movedObject.height / 2 };
+  await page.mouse.move(moveStart.x, moveStart.y);
+  await page.mouse.down();
+  await page.mouse.move(moveStart.x + 24, moveStart.y + 12);
+  const movingFrameTransform = await page.locator("#size-handles").getAttribute("transform");
+  assert.match(movingFrameTransform, /^translate\((?!0 0)/);
+  await page.mouse.up();
+  const afterMove = await corner.boundingBox();
+  assert.ok(afterMove);
+  assert.ok(Math.abs(afterMove.x - beforeMove.x - 24) < 2, `frame X: ${beforeMove.x} -> ${afterMove.x}`);
+  assert.ok(Math.abs(afterMove.y - beforeMove.y - 12) < 2, `frame Y: ${beforeMove.y} -> ${afterMove.y}`);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#mobile-panels-toggle").click();

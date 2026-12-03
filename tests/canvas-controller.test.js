@@ -155,6 +155,7 @@ test("the transform tool moves the selection by dragging the object", () => {
   try {
     const element = { id: "box", type: "rect", xMm: 10, yMm: 20, widthMm: 5, heightMm: 5, layerId: "layer" };
     const updates = [];
+    const handleTransforms = [];
     const svg = {
       querySelector: () => ({}), addEventListener() {}, setPointerCapture() {},
       createSVGPoint: () => ({ matrixTransform() { return { x: this.x, y: this.y }; } }),
@@ -166,6 +167,7 @@ test("the transform tool moves the selection by dragging the object", () => {
       getSelectedIds: () => ["box"],
       select() {},
       previewMove() {},
+      previewHandlesTransform: (transform) => handleTransforms.push(transform),
       clearMovePreview() {},
       updateMany: (changes) => updates.push(changes),
       commit() {}
@@ -179,6 +181,7 @@ test("the transform tool moves the selection by dragging the object", () => {
     controller.onPointerMove(event(47, 44));
     controller.onPointerUp(event(47, 44));
     assert.deepEqual(updates, [[{ id: "box", patch: { xMm: 17, yMm: 14 } }]]);
+    assert.deepEqual(handleTransforms, [{ dxMm: 7, dyMm: -6, rotationDeg: 0 }]);
   } finally {
     delete globalThis.requestAnimationFrame;
     delete globalThis.cancelAnimationFrame;
@@ -191,6 +194,7 @@ test("the transform tool resizes from a corner handle while preserving proportio
   try {
     const element = { id: "box", type: "rect", xMm: 10, yMm: 20, widthMm: 5, heightMm: 5, layerId: "layer" };
     const updates = [];
+    const handleTransforms = [];
     const svg = {
       querySelector: () => ({}), addEventListener() {}, setPointerCapture() {},
       createSVGPoint: () => ({ matrixTransform() { return { x: this.x, y: this.y }; } }),
@@ -226,6 +230,7 @@ test("the transform rotation handle applies rotation around the selected object 
   try {
     const element = { id: "box", type: "rect", xMm: 10, yMm: 20, widthMm: 5, heightMm: 5, layerId: "layer" };
     const updates = [];
+    const handleTransforms = [];
     const svg = {
       querySelector: () => ({}), addEventListener() {}, setPointerCapture() {},
       createSVGPoint: () => ({ matrixTransform() { return { x: this.x, y: this.y }; } }),
@@ -237,6 +242,7 @@ test("the transform rotation handle applies rotation around the selected object 
       getSelectedIds: () => ["box"],
       update: (id, patch) => updates.push({ id, patch }),
       previewElement() {},
+      previewHandlesTransform: (transform) => handleTransforms.push(transform),
       clearMovePreview() {},
       commit() {}
     });
@@ -249,6 +255,7 @@ test("the transform rotation handle applies rotation around the selected object 
     controller.onPointerMove(event(17.5, 22.5));
     controller.onPointerUp(event(17.5, 22.5));
     assert.deepEqual(updates, [{ id: "box", patch: { rotationDeg: 90 } }]);
+    assert.deepEqual(handleTransforms, [{ rotationDeg: 90, centerX: 12.5, centerY: 22.5 }]);
   } finally {
     delete globalThis.requestAnimationFrame;
     delete globalThis.cancelAnimationFrame;

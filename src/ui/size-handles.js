@@ -73,8 +73,9 @@ export function scaleElementPatch(element, start, bounds, sx, sy) {
 }
 
 // Sizes are in screen pixels, so `mmPerPixel` converts them to the drawing's millimetres at the current zoom.
-export function renderSizeHandles(group, bounds, mmPerPixel = 1, { rotation = false } = {}) {
+export function renderSizeHandles(group, bounds, mmPerPixel = 1, { rotation = false, transform = "" } = {}) {
   group.replaceChildren();
+  group.setAttribute("transform", transform);
   if (!bounds) return;
   const make = (className, attributes) => {
     const node = document.createElementNS(SVG_NS, "rect");

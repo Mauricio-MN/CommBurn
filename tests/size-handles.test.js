@@ -86,7 +86,13 @@ test("the handle layer draws eight box grips sized in screen pixels", () => {
     }
   };
   try {
-    const group = { children: [], replaceChildren() { this.children = []; }, append(...nodes) { this.children.push(...nodes); } };
+    const group = {
+      children: [],
+      attributes: new Map(),
+      replaceChildren() { this.children = []; },
+      setAttribute(name, value) { this.attributes.set(name, value); },
+      append(...nodes) { this.children.push(...nodes); }
+    };
     renderSizeHandles(group, null, 1);
     assert.equal(group.children.length, 0);
     renderSizeHandles(group, box, 0.5);
