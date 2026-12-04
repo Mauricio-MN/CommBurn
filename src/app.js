@@ -434,14 +434,18 @@ function formatRulerValue(valueMm, intervalMm) {
 }
 
 // Labels read machine coordinates: when machine zero sits on the far edge, the ruler counts back from it.
-function renderRuler(container, lengthMm, pixelsPerMm, vertical = false, zeroAtEnd = false) {
+function renderRuler(container, lengthMm, pixelsPerMm, matrix, vertical = false, zeroAtEnd = false) {
   container.replaceChildren();
   const { gridStepMm: minorIntervalMm, majorIntervalMm } = workspaceIntervals(pixelsPerMm);
   container.dataset.majorIntervalMm = String(majorIntervalMm);
   container.dataset.minorIntervalMm = String(minorIntervalMm);
   const lastTick = Math.floor(lengthMm / minorIntervalMm + 1e-8);
-  const lastMajorTick = Math.floor(lengthMm / majorIntervalMm + 1e-8);
   const ticksPerMajor = Math.round(majorIntervalMm / minorIntervalMm);
+  const lastMajorTickIndex = Math.floor(lengthMm / majorIntervalMm + 1e-8) * ticksPerMajor;
+  const containerRect = container.getBoundingClientRect();
+  const screenPosition = (positionMm) => vertical
+    ? matrix.d * positionMm + matrix.f - containerRect.top
+    : matrix.a * positionMm + matrix.e - containerRect.left;
   for (let index = 0; index <= lastTick; index += 1) {
     const positionMm = index * minorIntervalMm;
     const isMajor = index % ticksPerMajor === 0;
@@ -451,15 +455,15 @@ function renderRuler(container, lengthMm, pixelsPerMm, vertical = false, zeroAtE
     if (isMajor) {
       const coordinateMm = zeroAtEnd ? lengthMm - positionMm : positionMm;
       mark.textContent = String(formatRulerValue(coordinateMm, majorIntervalMm))
-        + (index === lastMajorTick ? " mm" : "");
+        + (index === lastMajorTickIndex ? " mm" : "");
     }
-    mark.style[vertical ? "top" : "left"] = `${positionMm / lengthMm * 100}%`;
+    mark.style[vertical ? "top" : "left"] = `${screenPosition(positionMm)}px`;
     container.append(mark);
   }
   if (Math.abs(lastTick * minorIntervalMm - lengthMm) >= 1e-6) {
     const endMark = document.createElement("span");
     endMark.className = "ruler-mark is-minor is-end";
-    endMark.style[vertical ? "top" : "left"] = "100%";
+    endMark.style[vertical ? "top" : "left"] = `${screenPosition(lengthMm)}px`;
     container.append(endMark);
   }
 }
@@ -482,10 +486,11 @@ function resizeBoard(widthMm = currentDocument.widthMm, heightMm = currentDocume
   const drawingWidth = Math.min(1100, availableWidth - boardReserve.drawingInset, availableHeight * ratio) * viewZoom;
   boardFrame.style.width = `${Math.max(0, drawingWidth) + 42}px`;
   boardFrame.style.setProperty("--doc-ratio", `${widthMm} / ${heightMm}`);
-  const pixelsPerMm = Math.max(0.01, artboard.clientWidth / widthMm);
+  const matrix = artboard.getScreenCTM();
+  const pixelsPerMm = Math.max(0.01, Math.abs(matrix?.a ?? artboard.clientWidth / widthMm));
   const frame = machineFrame(currentDocument);
-  renderRuler(byId("ruler-x"), widthMm, pixelsPerMm, false, frame.originMm.xMm !== 0);
-  renderRuler(byId("ruler-y"), heightMm, pixelsPerMm, true, frame.originMm.yMm !== 0);
+  renderRuler(byId("ruler-x"), widthMm, pixelsPerMm, matrix, false, frame.originMm.xMm !== 0);
+  renderRuler(byId("ruler-y"), heightMm, pixelsPerMm, matrix, true, frame.originMm.yMm !== 0);
   drawSizeHandles();
   updateEditorGrid();
   refreshCachedJobMarkers();
@@ -495,7 +500,8 @@ function updateEditorGrid() {
   const grid = byId("editor-grid");
   grid.replaceChildren();
   const { widthMm, heightMm } = currentDocument;
-  const pixelsPerMm = Math.max(0.01, artboard.clientWidth / widthMm);
+  const matrix = artboard.getScreenCTM();
+  const pixelsPerMm = Math.max(0.01, Math.abs(matrix?.a ?? artboard.clientWidth / widthMm));
   const { gridStepMm: stepMm, majorIntervalMm } = workspaceIntervals(pixelsPerMm);
   const pattern = byId("artboard-checkerboard-pattern");
   pattern.setAttribute("width", String(stepMm * 2));

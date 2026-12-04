@@ -673,12 +673,44 @@ test("grid and rulers stay visible and become more precise as the stage zooms", 
       rulerMajor: Number(document.querySelector("#ruler-x").dataset.majorIntervalMm),
       rulerMinor: Number(document.querySelector("#ruler-x").dataset.minorIntervalMm),
       checkerPatternWidth: Number(document.querySelector("#artboard-checkerboard-pattern").getAttribute("width")),
-      checkerSquareWidth: Number(document.querySelector('[data-checkerboard-square="same"]').getAttribute("width"))
+      checkerSquareWidth: Number(document.querySelector('[data-checkerboard-square="same"]').getAttribute("width")),
+      linePositions: [...document.querySelectorAll("#editor-grid line")]
+        .filter((line) => line.getAttribute("y1") === "0")
+        .map((line) => new DOMPoint(Number(line.getAttribute("x1")), 0)
+          .matrixTransform(document.querySelector("#artboard").getScreenCTM()).x),
+      rulerTickPositions: [...document.querySelectorAll("#ruler-x .ruler-mark")].map((mark) => {
+        const rect = mark.getBoundingClientRect();
+        return mark.classList.contains("is-start")
+          ? rect.left
+          : mark.classList.contains("is-end")
+            ? rect.right
+            : rect.left + rect.width / 2;
+      }),
+      gridLinePositionsY: [...document.querySelectorAll("#editor-grid line")]
+        .filter((line) => line.getAttribute("x1") === "0")
+        .map((line) => new DOMPoint(0, Number(line.getAttribute("y1")))
+          .matrixTransform(document.querySelector("#artboard").getScreenCTM()).y),
+      rulerTickPositionsY: [...document.querySelectorAll("#ruler-y .ruler-mark")].map((mark) => {
+        const rect = mark.getBoundingClientRect();
+        return mark.classList.contains("is-start")
+          ? rect.top
+          : mark.classList.contains("is-end")
+            ? rect.bottom
+            : rect.top + rect.height / 2;
+      })
     }));
     assert.equal(metrics.gridStep, metrics.rulerMinor, "each grid line matches a ruler tick");
     assert.equal(metrics.rulerMajor / metrics.gridStep, Math.round(metrics.rulerMajor / metrics.gridStep));
     assert.equal(metrics.checkerPatternWidth, metrics.gridStep * 2);
     assert.equal(metrics.checkerSquareWidth, metrics.gridStep);
+    for (const linePosition of metrics.linePositions) {
+      assert.ok(metrics.rulerTickPositions.some((tickPosition) => Math.abs(tickPosition - linePosition) < 0.1),
+        `grid line at ${linePosition}px aligns with a ruler tick`);
+    }
+    for (const linePosition of metrics.gridLinePositionsY) {
+      assert.ok(metrics.rulerTickPositionsY.some((tickPosition) => Math.abs(tickPosition - linePosition) < 0.1),
+        `grid line at ${linePosition}px aligns with a vertical ruler tick`);
+    }
   };
   await assertGridRulerAlignment();
 
@@ -707,6 +739,11 @@ test("checkerboard background stays metric-aligned and can be toggled independen
   assert.equal(await page.locator("#artboard").getAttribute("data-background-mode"), "checkerboard");
   assert.equal(await page.locator("#artboard-checkerboard").evaluate((node) => getComputedStyle(node).visibility), "visible");
   assert.equal(await page.locator("#artboard").evaluate((node) => getComputedStyle(node).getPropertyValue("--artboard-bg").trim()), "#123456");
+  assert.equal(await page.locator("#artboard-checkerboard-pattern rect").count(), 2);
+  assert.deepEqual(await page.locator("#artboard-checkerboard-pattern rect").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("fill"))), [
+    "#d0d0d0",
+    "#d0d0d0"
+  ]);
 
   await page.locator("#grid-toggle").click();
   for (let index = 0; index < 5; index += 1) await page.locator("#zoom-in").click();
