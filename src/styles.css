@@ -66,8 +66,8 @@ button, summary, select { cursor: pointer; }
 .button-primary:hover { background: #2869df; }
 .button-secondary { color: #3f4b60; background: #fff; border-color: #e3e8f0; }
 .button-secondary:hover { background: #f7f9fc; border-color: #cdd6e4; }
-#snap-toggle[aria-pressed="true"], #grid-toggle[aria-pressed="true"] { color: #2459b4; background: #eaf2ff; border-color: #79a2e8; box-shadow: inset 0 0 0 1px #79a2e855; }
-#snap-toggle[aria-pressed="true"]:hover, #grid-toggle[aria-pressed="true"]:hover { background: #dceaff; border-color: #5e8dde; }
+#snap-toggle[aria-pressed="true"], #grid-toggle[aria-pressed="true"], #checkerboard-toggle[aria-pressed="true"] { color: #2459b4; background: #eaf2ff; border-color: #79a2e8; box-shadow: inset 0 0 0 1px #79a2e855; }
+#snap-toggle[aria-pressed="true"]:hover, #grid-toggle[aria-pressed="true"]:hover, #checkerboard-toggle[aria-pressed="true"]:hover { background: #dceaff; border-color: #5e8dde; }
 .button-danger { color: #bf5261; background: #fff; border-color: #f0dce0; }
 .button-danger:hover:not(:disabled) { background: #fff4f5; }
 .button:disabled { opacity: .45; cursor: not-allowed; }
@@ -176,6 +176,8 @@ span.origin-dot { display: block; width: 8px; height: 8px; border: 0; background
 .stage { position: relative; display: grid; flex: 1; place-items: start center; min-height: 0; overflow: auto; padding: 10px 24px 24px; background-color: #f4f6fa; background-image: radial-gradient(#dce2eb .8px, transparent .8px); background-size: 18px 18px; }
 .board-frame { display: grid; grid-template-areas: ". x" "y board"; grid-template-columns: 42px minmax(0, 1fr); grid-template-rows: 27px auto; align-items: stretch; min-width: 0; }
 .artboard { grid-area: board; display: block; width: 100%; height: auto; aspect-ratio: var(--doc-ratio, 3 / 2); overflow: visible; background: var(--artboard-bg, #ffffff); border: 1px solid #dce3ed; box-shadow: 0 9px 28px rgb(47 64 96 / 12%); touch-action: none; }
+.artboard[data-background-mode="checkerboard"] #artboard-checkerboard { visibility: visible; }
+.artboard:not([data-background-mode="checkerboard"]) #artboard-checkerboard { visibility: hidden; }
 .stage-background-field { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; }
 .stage-background-field input { width: 28px; height: 22px; padding: 0; border: 1px solid #c9d2df; border-radius: 4px; background: none; cursor: pointer; }
 .artboard [data-id] { cursor: pointer; pointer-events: all; }

@@ -667,12 +667,79 @@ test("grid and rulers stay visible and become more precise as the stage zooms", 
   const initialStepMm = Number(await grid.getAttribute("data-step-mm"));
   const initialRulerMarks = await page.locator("#ruler-x .ruler-mark").count();
   assert.ok(await grid.locator("line").count() > 0);
+  const assertGridRulerAlignment = async () => {
+    const metrics = await page.evaluate(() => ({
+      gridStep: Number(document.querySelector("#editor-grid").dataset.stepMm),
+      rulerMajor: Number(document.querySelector("#ruler-x").dataset.majorIntervalMm),
+      rulerMinor: Number(document.querySelector("#ruler-x").dataset.minorIntervalMm),
+      checkerPatternWidth: Number(document.querySelector("#artboard-checkerboard-pattern").getAttribute("width")),
+      checkerSquareWidth: Number(document.querySelector('[data-checkerboard-square="same"]').getAttribute("width"))
+    }));
+    assert.equal(metrics.gridStep, metrics.rulerMinor, "each grid line matches a ruler tick");
+    assert.equal(metrics.rulerMajor / metrics.gridStep, Math.round(metrics.rulerMajor / metrics.gridStep));
+    assert.equal(metrics.checkerPatternWidth, metrics.gridStep * 2);
+    assert.equal(metrics.checkerSquareWidth, metrics.gridStep);
+  };
+  await assertGridRulerAlignment();
 
   for (let index = 0; index < 6; index += 1) await page.locator("#zoom-in").click();
   await page.waitForFunction(() => Number(document.querySelector("#editor-grid")?.dataset.stepMm) < 10);
   assert.ok(Number(await grid.getAttribute("data-step-mm")) < initialStepMm);
   assert.ok(await page.locator("#ruler-x .ruler-mark").count() > initialRulerMarks);
   assert.ok(await page.locator("#ruler-x .ruler-mark.is-major").count() > 5);
+  await assertGridRulerAlignment();
+});
+
+test("checkerboard background stays metric-aligned and can be toggled independently of its color", { timeout: 30_000 }, async (t) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+  await page.goto(server.url, { waitUntil: "load" });
+
+  const colorInput = page.locator("#stage-background");
+  await colorInput.evaluate((input) => {
+    input.value = "#123456";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.locator("#checkerboard-toggle").click();
+  assert.equal(await page.locator("#checkerboard-toggle").getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("#artboard").getAttribute("data-background-mode"), "checkerboard");
+  assert.equal(await page.locator("#artboard-checkerboard").evaluate((node) => getComputedStyle(node).visibility), "visible");
+  assert.equal(await page.locator("#artboard").evaluate((node) => getComputedStyle(node).getPropertyValue("--artboard-bg").trim()), "#123456");
+
+  await page.locator("#grid-toggle").click();
+  for (let index = 0; index < 5; index += 1) await page.locator("#zoom-in").click();
+  const aligned = await page.evaluate(() => {
+    const step = Number(document.querySelector("#editor-grid").dataset.stepMm);
+    const pattern = document.querySelector("#artboard-checkerboard-pattern");
+    return {
+      step,
+      width: Number(pattern.getAttribute("width")),
+      height: Number(pattern.getAttribute("height")),
+      square: Number(pattern.querySelector('[data-checkerboard-square="same"]').getAttribute("width")),
+      gridLines: [...document.querySelectorAll("#editor-grid line")].map((line) => ({
+        x: Number(line.getAttribute("x1")),
+        y: Number(line.getAttribute("y1"))
+      }))
+    };
+  });
+  assert.ok(aligned.gridLines.length > 0);
+  assert.ok(aligned.gridLines.every(({ x, y }) => {
+    const position = x === 0 ? y : x;
+    return Math.abs(position / aligned.step - Math.round(position / aligned.step)) < 1e-8;
+  }));
+  assert.equal(aligned.width, aligned.step * 2);
+  assert.equal(aligned.height, aligned.step * 2);
+  assert.equal(aligned.square, aligned.step);
+
+  assert.equal(await page.evaluate(() => localStorage.getItem("commburn.stageBackgroundMode")), "checkerboard");
+  await page.reload({ waitUntil: "load" });
+  await page.waitForFunction(() => document.querySelector("#checkerboard-toggle")?.getAttribute("aria-pressed") === "true");
+  assert.equal(await page.locator("#checkerboard-toggle").getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("#stage-background").inputValue(), "#123456");
+  await page.locator("#checkerboard-toggle").click();
+  assert.equal(await page.locator("#artboard-checkerboard").evaluate((node) => getComputedStyle(node).visibility), "hidden");
 });
 
 test("job markers and selection grips keep their screen size while zooming", { timeout: 30_000 }, async (t) => {
@@ -714,6 +781,66 @@ test("job markers and selection grips keep their screen size while zooming", { t
   assert.ok(Math.abs(endAfter.width - endBefore.width) < 0.1, "end marker stays fixed on screen");
   assert.ok(Math.abs(originAfter.width - originBefore.width) < 0.1, "origin marker stays fixed on screen");
   assert.ok(Math.abs(gripAfter.width - gripBefore.width) < 0.1, "selection grip stays fixed on screen");
+});
+
+test("vectorizing a transformed image can reset rotation and skew while preserving its translated position", { timeout: 30_000 }, async (t) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.addInitScript(() => Object.defineProperty(window, "showSaveFilePicker", { value: undefined, configurable: true }));
+  page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+  await page.goto(server.url, { waitUntil: "load" });
+  const imageDataUri = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 32;
+    canvas.height = 24;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = "#111";
+    context.fillRect(4, 3, 24, 18);
+    return canvas.toDataURL("image/png");
+  });
+  const image = {
+    id: "translated-image", type: "image", xMm: 27, yMm: 19, widthMm: 30, heightMm: 20,
+    rotationDeg: 14, skewXDeg: 5, skewYDeg: -3, layerId: "photo", imageDataUri
+  };
+  await page.locator("#svg-file-input").setInputFiles({
+    name: "translated-image.commburn.json", mimeType: "application/json",
+    buffer: Buffer.from(serializeProject({
+      widthMm: 100, heightMm: 80, layers: [{ id: "photo", name: "Photo" }], elements: [image]
+    }))
+  });
+  const imageNode = page.locator('#objects [data-id="translated-image"]');
+  await imageNode.waitFor();
+  await imageNode.click();
+
+  const cancelledPrompt = page.waitForEvent("dialog");
+  const firstClick = page.locator("#open-image-vectorizer").click();
+  const firstDialog = await cancelledPrompt;
+  assert.match(firstDialog.message(), /position and dimensions in millimetres will be preserved/i);
+  await firstDialog.dismiss();
+  await firstClick;
+  assert.equal(await page.locator("#image-vector-dialog").isVisible(), false);
+
+  const acceptedPrompt = page.waitForEvent("dialog");
+  const secondClick = page.locator("#open-image-vectorizer").click();
+  const secondDialog = await acceptedPrompt;
+  await secondDialog.accept();
+  await secondClick;
+  await page.locator("#image-vector-dialog").waitFor({ state: "visible" });
+  await page.waitForFunction(() => !document.querySelector("#apply-image-vector")?.disabled);
+  await page.locator("#apply-image-vector").click();
+  await page.waitForFunction(() => document.querySelectorAll('#objects [data-id^="vector-"]').length > 0);
+
+  const vectors = await saveDocument(page);
+  const tracedPaths = vectors.elements.filter((element) => element.type === "path");
+  assert.ok(tracedPaths.length > 0);
+  assert.equal(Math.min(...tracedPaths.map((element) => element.xMm)), image.xMm);
+  assert.equal(Math.min(...tracedPaths.map((element) => element.yMm)), image.yMm);
+  assert.ok(tracedPaths.every((element) => element.xMm + element.widthMm <= image.xMm + image.widthMm + 1e-6));
+  assert.ok(tracedPaths.every((element) => element.yMm + element.heightMm <= image.yMm + image.heightMm + 1e-6));
+  assert.ok(tracedPaths.every((element) => element.rotationDeg === 0 && element.skewXDeg === 0 && element.skewYDeg === 0));
 });
 
 test("a running job without its original plan is not replaced with the current document preview", { timeout: 30_000 }, async (t) => {

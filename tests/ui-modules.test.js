@@ -405,16 +405,32 @@ test("quick properties panel floats over the canvas instead of resizing the stag
 });
 
 test("stage background accepts only hex colours and defaults to white", async () => {
-  const { normalizeStageBackground, applyStageBackground, STAGE_BACKGROUND_DEFAULT } = await import("../src/ui/stage-background.js");
+  const {
+    normalizeStageBackground,
+    normalizeStageBackgroundMode,
+    applyStageBackground,
+    applyStageBackgroundMode,
+    STAGE_BACKGROUND_DEFAULT,
+    STAGE_BACKGROUND_MODE_DEFAULT
+  } = await import("../src/ui/stage-background.js");
   assert.equal(STAGE_BACKGROUND_DEFAULT, "#ffffff");
   assert.equal(normalizeStageBackground("#1A2B3C"), "#1a2b3c");
   assert.equal(normalizeStageBackground("red"), "#ffffff");
   assert.equal(normalizeStageBackground("#fff"), "#ffffff");
   assert.equal(normalizeStageBackground(undefined), "#ffffff");
+  assert.equal(STAGE_BACKGROUND_MODE_DEFAULT, "color");
+  assert.equal(normalizeStageBackgroundMode("checkerboard"), "checkerboard");
+  assert.equal(normalizeStageBackgroundMode("unknown"), "color");
 
   const props = new Map();
-  applyStageBackground({ style: { setProperty: (k, v) => props.set(k, v) } }, "#00FF00");
+  const artboard = {
+    style: { setProperty: (k, v) => props.set(k, v) },
+    setAttribute: (k, v) => props.set(k, v)
+  };
+  applyStageBackground(artboard, "#00FF00");
+  applyStageBackgroundMode(artboard, "checkerboard");
   assert.equal(props.get("--artboard-bg"), "#00ff00");
+  assert.equal(props.get("data-background-mode"), "checkerboard");
 });
 
 test("stage background is not overridden by the editor theme", () => {

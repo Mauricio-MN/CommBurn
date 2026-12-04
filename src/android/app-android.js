@@ -28,7 +28,11 @@ toolPanel.hidden = true;
 topbar.insertBefore(documentName, topbarEnd);
 // Zoom floats over the canvas instead of living in a header row; the magnet and grid toggles join it.
 canvasArea.append(zoomControls);
-zoomControls.append(document.getElementById("snap-toggle"), document.getElementById("grid-toggle"));
+zoomControls.append(
+  document.getElementById("checkerboard-toggle"),
+  document.getElementById("snap-toggle"),
+  document.getElementById("grid-toggle")
+);
 
 // Configuration actions move into the bottom panel.
 mobileMoreSlot.append(localeControl, presentationButton, exportButton);

@@ -34,7 +34,16 @@ import ptBrCatalog from "./locales/pt-BR.js";
 import { canMoveElementsToLayer, layerAcceptsKind, moveImagesToLayer, vectorTargetLayers } from "./core/image-layers.js";
 import { fitImportedToTable, importSvgTree, nextImportIdPrefix, validateSvgSource } from "./core/svg-import.js";
 import { selectMany as mergeSelection, selectOne } from "./ui/selection.js";
-import { applyStageBackground, normalizeStageBackground, STAGE_BACKGROUND_DEFAULT, STAGE_BACKGROUND_STORAGE_KEY } from "./ui/stage-background.js";
+import {
+  applyStageBackground,
+  applyStageBackgroundMode,
+  normalizeStageBackground,
+  normalizeStageBackgroundMode,
+  STAGE_BACKGROUND_DEFAULT,
+  STAGE_BACKGROUND_MODE_DEFAULT,
+  STAGE_BACKGROUND_MODE_STORAGE_KEY,
+  STAGE_BACKGROUND_STORAGE_KEY
+} from "./ui/stage-background.js";
 import {
   createMachinePlayback,
   createMachineTrack,
@@ -163,6 +172,19 @@ let storedStageBackground = STAGE_BACKGROUND_DEFAULT;
 try { storedStageBackground = localStorage.getItem(STAGE_BACKGROUND_STORAGE_KEY) ?? STAGE_BACKGROUND_DEFAULT; } catch {}
 stageBackgroundInput.value = normalizeStageBackground(storedStageBackground);
 applyStageBackground(artboard, stageBackgroundInput.value);
+const checkerboardButton = byId("checkerboard-toggle");
+let storedStageBackgroundMode = STAGE_BACKGROUND_MODE_DEFAULT;
+try { storedStageBackgroundMode = localStorage.getItem(STAGE_BACKGROUND_MODE_STORAGE_KEY) ?? STAGE_BACKGROUND_MODE_DEFAULT; } catch {}
+function setStageBackgroundMode(mode) {
+  const normalizedMode = normalizeStageBackgroundMode(mode);
+  applyStageBackgroundMode(artboard, normalizedMode);
+  checkerboardButton.setAttribute("aria-pressed", String(normalizedMode === "checkerboard"));
+  try { localStorage.setItem(STAGE_BACKGROUND_MODE_STORAGE_KEY, normalizedMode); } catch {}
+}
+setStageBackgroundMode(storedStageBackgroundMode);
+checkerboardButton.addEventListener("click", () => {
+  setStageBackgroundMode(artboard.dataset.backgroundMode === "checkerboard" ? "color" : "checkerboard");
+});
 stageBackgroundInput.addEventListener("input", () => {
   const color = normalizeStageBackground(stageBackgroundInput.value);
   applyStageBackground(artboard, color);
@@ -397,6 +419,15 @@ function niceMetricInterval(pixelsPerMm, minimumPixels, maximumMm = Infinity) {
   return maximumMm;
 }
 
+function workspaceIntervals(pixelsPerMm) {
+  const gridStepMm = niceMetricInterval(pixelsPerMm, 28);
+  const majorStepCount = niceMetricInterval(gridStepMm * pixelsPerMm, 60);
+  return {
+    gridStepMm,
+    majorIntervalMm: gridStepMm * majorStepCount
+  };
+}
+
 function formatRulerValue(valueMm, intervalMm) {
   const decimals = Math.max(0, Math.min(6, -Math.floor(Math.log10(intervalMm))));
   return Number(valueMm.toFixed(decimals));
@@ -405,13 +436,15 @@ function formatRulerValue(valueMm, intervalMm) {
 // Labels read machine coordinates: when machine zero sits on the far edge, the ruler counts back from it.
 function renderRuler(container, lengthMm, pixelsPerMm, vertical = false, zeroAtEnd = false) {
   container.replaceChildren();
-  const majorIntervalMm = niceMetricInterval(pixelsPerMm, 60);
-  const minorIntervalMm = majorIntervalMm / 5;
+  const { gridStepMm: minorIntervalMm, majorIntervalMm } = workspaceIntervals(pixelsPerMm);
+  container.dataset.majorIntervalMm = String(majorIntervalMm);
+  container.dataset.minorIntervalMm = String(minorIntervalMm);
   const lastTick = Math.floor(lengthMm / minorIntervalMm + 1e-8);
   const lastMajorTick = Math.floor(lengthMm / majorIntervalMm + 1e-8);
+  const ticksPerMajor = Math.round(majorIntervalMm / minorIntervalMm);
   for (let index = 0; index <= lastTick; index += 1) {
     const positionMm = index * minorIntervalMm;
-    const isMajor = index % 5 === 0;
+    const isMajor = index % ticksPerMajor === 0;
     const atEnd = Math.abs(positionMm - lengthMm) < 1e-6;
     const mark = document.createElement("span");
     mark.className = `ruler-mark${isMajor ? " is-major" : " is-minor"}${index === 0 ? " is-start" : ""}${atEnd ? " is-end" : ""}`;
@@ -433,7 +466,7 @@ function renderRuler(container, lengthMm, pixelsPerMm, vertical = false, zeroAtE
 
 // Space kept around the drawing for rulers and stage padding. Shells (e.g. the Android entry) can adjust it.
 let boardReserve = { stageHorizontal: 72, drawingInset: 42, stageVertical: 10 + 24 };
-// Grid spacing, in millimetres: shared by the visible grid and the magnet.
+// The magnet uses a fixed 10 mm increment; the visible grid follows the adaptive ruler intervals.
 const GRID_MM = 10;
 const SNAP_THRESHOLD_MM = 2;
 let gridEnabled = false;
@@ -461,13 +494,23 @@ function resizeBoard(widthMm = currentDocument.widthMm, heightMm = currentDocume
 function updateEditorGrid() {
   const grid = byId("editor-grid");
   grid.replaceChildren();
+  const { widthMm, heightMm } = currentDocument;
+  const pixelsPerMm = Math.max(0.01, artboard.clientWidth / widthMm);
+  const { gridStepMm: stepMm, majorIntervalMm } = workspaceIntervals(pixelsPerMm);
+  const pattern = byId("artboard-checkerboard-pattern");
+  pattern.setAttribute("width", String(stepMm * 2));
+  pattern.setAttribute("height", String(stepMm * 2));
+  for (const square of pattern.querySelectorAll("[data-checkerboard-square]")) {
+    square.setAttribute("width", String(stepMm));
+    square.setAttribute("height", String(stepMm));
+  }
+  const oppositeSquare = pattern.querySelector("[data-checkerboard-square='opposite']");
+  oppositeSquare.setAttribute("x", String(stepMm));
+  oppositeSquare.setAttribute("y", String(stepMm));
   if (!gridEnabled) {
     delete grid.dataset.stepMm;
     return;
   }
-  const { widthMm, heightMm } = currentDocument;
-  const pixelsPerMm = artboard.clientWidth / widthMm;
-  const stepMm = niceMetricInterval(pixelsPerMm, 28, GRID_MM);
   grid.dataset.stepMm = String(stepMm);
   const addLine = (x1, y1, x2, y2, positionMm) => {
     const line = document.createElementNS(SVG_NS, "line");
@@ -476,7 +519,7 @@ function updateEditorGrid() {
     line.setAttribute("x2", String(x2));
     line.setAttribute("y2", String(y2));
     line.classList.add("editor-grid-line");
-    if (Math.abs(positionMm / GRID_MM - Math.round(positionMm / GRID_MM)) < 1e-6) {
+    if (Math.abs(positionMm / majorIntervalMm - Math.round(positionMm / majorIntervalMm)) < 1e-6) {
       line.classList.add("is-major");
     }
     grid.append(line);
@@ -2644,9 +2687,6 @@ function traceImageData(imageData, width, height, options) {
 }
 
 async function vectorizeImageElement(element) {
-  if (element.rotationDeg !== 0 || element.skewXDeg !== 0 || element.skewYDeg !== 0) {
-    throw new RangeError("Redefina rotação e distorção antes de converter o objeto visual.");
-  }
   let drawable;
   let drawableWidth;
   let drawableHeight;
@@ -2861,6 +2901,8 @@ function openImageVectorizer() {
     }
     const layer = currentDocument.layers.find((candidate) => candidate.id === source.layerId);
     if (!layer || layer.locked) throw new Error("Desbloqueie a camada da imagem antes de convertê-la.");
+    if ((source.rotationDeg !== 0 || source.skewXDeg !== 0 || source.skewYDeg !== 0)
+      && !window.confirm(i18n.t("ui.dialogs.vectorizeResetTransform"))) return;
     imageVectorSourceId = source.id;
     syncImageVectorTargetOptions(source.id);
     syncImageVectorStyleControls();
