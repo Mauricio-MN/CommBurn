@@ -58,7 +58,7 @@ test("native machine jog reports active motion and blocks other axis operations"
   assert.equal((await machine("/api/connection-status")).jogging, true);
   await assert.rejects(machine("/api/position"), /movimento/i);
   assert.deepEqual(await jog, { completed: true });
-  assert.ok(writes.includes("$J=G91 G21 X1 F500\n"));
+  assert.ok(writes.includes("$J=G91G21X1F500\n"));
   await machine("/api/disconnect", "POST");
 });
 

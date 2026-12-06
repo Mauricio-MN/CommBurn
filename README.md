@@ -4,7 +4,7 @@
 
 Editor vetorial em desenvolvimento para preparar trabalhos a laser, com milímetros como unidade canônica e origem/eixos controlados explicitamente pelo usuário. O mesmo núcleo de documentos atende ao editor no navegador, ao app desktop e à CLI; o foco é um fluxo aberto e automatizável, não substituir o controle de segurança da máquina.
 
-> **Atenção:** o envio por serial para controladores GRBL é experimental. Confira origem, área de trabalho e parâmetros da máquina; faça o primeiro ensaio sem material e com o laser desativado. O CommBurn não substitui proteções físicas, intertravamentos nem parada de emergência. O botão de pausa envia *feed hold* e não é uma parada de emergência.
+> **Atenção:** o envio por serial para controladores GRBL é experimental. Confira origem, área de trabalho e parâmetros da máquina; no jog, as setas seguem a origem escolhida e exibem o sentido X/Y enviado. Confirme com um passo curto antes de deslocamentos maiores; faça o primeiro ensaio sem material e com o laser desativado. O CommBurn não substitui proteções físicas, intertravamentos nem parada de emergência. O botão de pausa envia *feed hold* e não é uma parada de emergência.
 
 [Política de privacidade](PRIVACY.md)
 

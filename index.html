@@ -72,16 +72,8 @@
           <button class="button button-secondary full-width" type="button" id="orientation"><span class="button-icon icon-violet" aria-hidden="true">↻</span> <span data-i18n="ui.document.orientation">Alternar orientação</span></button>
         </section>
 
-        <section class="panel" data-ui-module="coordinate-settings" data-extension-slot="coordinate-settings">
-          <div class="panel-heading"><span class="section-icon icon-orange" aria-hidden="true">⌖</span><div><h2 data-i18n="ui.document.coordinates">Posição e sentido</h2><p data-i18n="ui.document.coordinatesDescription">Método manual: você escolhe a origem e os eixos; nenhum sensor é lido</p></div></div>
-          <div class="field"><span id="origin-label" data-i18n="ui.document.origin">Origem do trabalho (ponto zero)</span>
-            <div class="origin-grid" role="radiogroup" aria-labelledby="origin-label">
-              <button type="button" class="origin-dot" data-origin-corner="top-left" role="radio" aria-checked="true" aria-label="Canto superior esquerdo" data-i18n-aria-label="ui.document.topLeft"></button><button type="button" class="origin-dot" data-origin-corner="top-center" role="radio" aria-checked="false" aria-label="Centro superior" data-i18n-aria-label="ui.document.topCenter"></button><button type="button" class="origin-dot" data-origin-corner="top-right" role="radio" aria-checked="false" aria-label="Canto superior direito" data-i18n-aria-label="ui.document.topRight"></button>
-              <button type="button" class="origin-dot" data-origin-corner="left-center" role="radio" aria-checked="false" aria-label="Centro esquerdo" data-i18n-aria-label="ui.document.leftCenter"></button><button type="button" class="origin-dot" data-origin-corner="center" role="radio" aria-checked="false" aria-label="Centro" data-i18n-aria-label="ui.document.center"></button><button type="button" class="origin-dot" data-origin-corner="right-center" role="radio" aria-checked="false" aria-label="Centro direito" data-i18n-aria-label="ui.document.rightCenter"></button>
-              <button type="button" class="origin-dot" data-origin-corner="bottom-left" role="radio" aria-checked="false" aria-label="Canto inferior esquerdo" data-i18n-aria-label="ui.document.bottomLeft"></button><button type="button" class="origin-dot" data-origin-corner="bottom-center" role="radio" aria-checked="false" aria-label="Centro inferior" data-i18n-aria-label="ui.document.bottomCenter"></button><button type="button" class="origin-dot" data-origin-corner="bottom-right" role="radio" aria-checked="false" aria-label="Canto inferior direito" data-i18n-aria-label="ui.document.bottomRight"></button>
-            </div>
-            <input id="origin" type="hidden" value="top-left">
-          </div>
+        <section class="panel" data-ui-module="document-settings" data-extension-slot="document-settings">
+          <div class="panel-heading"><span class="section-icon icon-orange" aria-hidden="true">⌖</span><div><h2 data-i18n="ui.document.jobSettings">Configurações do trabalho</h2><p data-i18n="ui.document.jobSettingsDescription">Parâmetros usados na prévia e no envio à máquina</p></div></div>
           <label class="field" data-i18n="ui.document.imageMode">Imagens na gravação<select id="image-mode">
             <option value="grayscale" data-i18n="ui.document.imageGrayscale">Tons de cinza (intensidade do laser)</option>
             <option value="dither" data-i18n="ui.document.imageDither">Pontilhado (preto e branco com meios-tons)</option>
@@ -127,7 +119,7 @@
         <section class="panel" data-ui-module="text-creation" data-extension-slot="object-creation">
           <div class="panel-heading"><span class="section-icon icon-pink" aria-hidden="true">T</span><div><h2 data-i18n="ui.creation.textTitle">Criar texto</h2><p data-i18n="ui.creation.textDescription">Escreva e posicione sua mensagem</p></div></div>
           <label class="field" data-i18n="ui.creation.textLabel">Texto<textarea id="text-content" rows="3" placeholder="Digite seu texto..." data-i18n-placeholder="ui.creation.textPlaceholder"></textarea></label>
-          <label class="field" data-i18n="ui.creation.font">Fonte<input id="font-family" type="text" list="font-family-options" value="sans-serif" autocomplete="off" spellcheck="false"></label>
+          <label class="field" data-i18n="ui.creation.font">Fonte<input id="font-family" type="text" value="sans-serif" autocomplete="off" spellcheck="false"></label>
           <button class="button button-secondary full-width" id="load-system-fonts" type="button" data-i18n="ui.creation.loadSystemFonts">Listar fontes do sistema</button>
           <p class="help-text" id="font-list-status" role="status" hidden></p>
           <div class="toggle-row">
@@ -155,7 +147,7 @@
           <div id="single-selection-fields">
           <div id="text-inspector-fields">
             <label class="field" data-i18n="ui.inspector.text">Texto<textarea id="object-text" rows="2"></textarea></label>
-            <label class="field" data-i18n="ui.inspector.font">Fonte<input id="object-font" type="text" list="font-family-options" autocomplete="off" spellcheck="false"></label>
+            <label class="field" data-i18n="ui.inspector.font">Fonte<input id="object-font" type="text" autocomplete="off" spellcheck="false"></label>
             <div class="toggle-row">
               <label class="toggle"><input id="object-font-bold" type="checkbox"><span class="toggle-track"></span> <span data-i18n="ui.creation.fontBold">Negrito</span></label>
               <label class="toggle"><input id="object-font-italic" type="checkbox"><span class="toggle-track"></span> <span data-i18n="ui.creation.fontItalic">Itálico</span></label>
@@ -216,7 +208,7 @@
             <button class="button button-secondary" id="connect-machine" type="button" data-i18n="ui.machine.connect">Conectar</button>
             <button class="button button-danger" id="disconnect-machine" type="button" disabled data-i18n="ui.machine.disconnect">Desconectar</button>
           </div>
-          <button class="button button-secondary full-width" id="read-machine-settings" type="button" disabled data-i18n="ui.machine.readSettings">Ler configuração da potência novamente</button>
+          <button class="button button-secondary full-width" id="read-machine-settings" type="button" disabled data-i18n="ui.machine.readSettings">Ler configurações da controladora</button>
           <button class="button button-secondary full-width" id="read-machine-area" type="button" disabled data-i18n="ui.machine.readArea">Usar área de trabalho da máquina ($130/$131)</button>
           <button class="button button-secondary full-width" id="simulate-machine" type="button" data-i18n="ui.machine.simulateConnect">Conectar simulador GRBL (sem hardware)</button>
           <div class="machine-actions">
@@ -225,9 +217,23 @@
             <button class="button button-secondary" id="home-machine" type="button" disabled data-i18n="ui.machine.home">Levar ao início da máquina</button>
           </div>
           <p class="help-text" id="machine-position" role="status" data-i18n="ui.machine.positionUnknown">Posição da cabeça: não lida.</p>
+          <label class="safety-check" id="machine-safety-check"><input id="safety-confirmed" type="checkbox"><span data-i18n="ui.machine.safety">Confirme: área desimpedida, material correto, exaustão e proteção ocular adequadas. Isso libera movimentos manuais e o envio do trabalho; não substitui a parada de emergência física.</span></label>
+          <section class="machine-jog-panel machine-coordinate-panel" id="machine-jog-coordinates" aria-labelledby="machine-coordinate-title" data-ui-module="coordinate-settings" data-extension-slot="coordinate-settings">
+            <h3 id="machine-coordinate-title" data-i18n="ui.document.coordinates">Posição e sentido</h3>
+            <p class="help-text" data-i18n="ui.document.coordinatesDescription">A origem selecionada também define o sentido das setas de movimento manual.</p>
+            <div class="field"><span id="origin-label" data-i18n="ui.document.origin">Origem do trabalho (ponto zero)</span>
+              <div class="origin-grid" role="radiogroup" aria-labelledby="origin-label">
+                <button type="button" class="origin-dot" data-origin-corner="top-left" role="radio" aria-checked="true" aria-label="Canto superior esquerdo" data-i18n-aria-label="ui.document.topLeft"></button><button type="button" class="origin-dot" data-origin-corner="top-center" role="radio" aria-checked="false" aria-label="Centro superior" data-i18n-aria-label="ui.document.topCenter"></button><button type="button" class="origin-dot" data-origin-corner="top-right" role="radio" aria-checked="false" aria-label="Canto superior direito" data-i18n-aria-label="ui.document.topRight"></button>
+                <button type="button" class="origin-dot" data-origin-corner="left-center" role="radio" aria-checked="false" aria-label="Centro esquerdo" data-i18n-aria-label="ui.document.leftCenter"></button><button type="button" class="origin-dot" data-origin-corner="center" role="radio" aria-checked="false" aria-label="Centro" data-i18n-aria-label="ui.document.center"></button><button type="button" class="origin-dot" data-origin-corner="right-center" role="radio" aria-checked="false" aria-label="Centro direito" data-i18n-aria-label="ui.document.rightCenter"></button>
+                <button type="button" class="origin-dot" data-origin-corner="bottom-left" role="radio" aria-checked="false" aria-label="Canto inferior esquerdo" data-i18n-aria-label="ui.document.bottomLeft"></button><button type="button" class="origin-dot" data-origin-corner="bottom-center" role="radio" aria-checked="false" aria-label="Centro inferior" data-i18n-aria-label="ui.document.bottomCenter"></button><button type="button" class="origin-dot" data-origin-corner="bottom-right" role="radio" aria-checked="false" aria-label="Canto inferior direito" data-i18n-aria-label="ui.document.bottomRight"></button>
+              </div>
+              <input id="origin" type="hidden" value="top-left">
+            </div>
+          </section>
           <section class="machine-jog-panel" id="machine-jog-panel" aria-labelledby="machine-jog-title" hidden>
             <h3 id="machine-jog-title" data-i18n="ui.machine.jogTitle">Movimento manual</h3>
-            <div class="machine-jog-settings">
+            <p class="help-text" id="machine-jog-axes-unavailable" role="status" data-i18n="ui.machine.jogAxesUnavailable" hidden>Nenhum eixo disponível. A controladora precisa informar o curso ($130–$132) e a velocidade máxima ($110–$112) de cada eixo; conecte novamente ou leia as configurações da controladora.</p>
+            <div class="machine-jog-settings" id="machine-jog-settings">
               <label class="field" data-i18n="ui.machine.jogStep">Passo
                 <select id="machine-jog-step">
                   <option value="0.1">0,1 mm</option>
@@ -240,16 +246,16 @@
                 <span class="input-with-unit"><input id="machine-jog-feed" type="number" min="10" step="10" value="500"><span>mm/min</span></span>
               </label>
             </div>
-            <div class="machine-jog-layout">
+            <div class="machine-jog-layout" id="machine-jog-layout">
               <div class="machine-jog-pad" id="machine-jog-pad" role="group" aria-label="Movimento XY" data-i18n-aria-label="ui.machine.jogXY">
                 <span aria-hidden="true"></span>
-                <button class="button button-secondary" type="button" data-jog-axis="Y" data-jog-direction="1" data-i18n-aria-label="ui.machine.jogYPositive">Y+</button>
+                <button class="button button-secondary" type="button" data-jog-axis="Y" data-jog-screen-direction="up" aria-label="Mover a cabeça para cima">↑Y−</button>
                 <span aria-hidden="true"></span>
-                <button class="button button-secondary" type="button" data-jog-axis="X" data-jog-direction="-1" data-i18n-aria-label="ui.machine.jogXNegative">X−</button>
+                <button class="button button-secondary" type="button" data-jog-axis="X" data-jog-screen-direction="left" aria-label="Mover a cabeça para a esquerda">←X−</button>
                 <span class="machine-jog-center" aria-hidden="true">⌖</span>
-                <button class="button button-secondary" type="button" data-jog-axis="X" data-jog-direction="1" data-i18n-aria-label="ui.machine.jogXPositive">X+</button>
+                <button class="button button-secondary" type="button" data-jog-axis="X" data-jog-screen-direction="right" aria-label="Mover a cabeça para a direita">→X+</button>
                 <span aria-hidden="true"></span>
-                <button class="button button-secondary" type="button" data-jog-axis="Y" data-jog-direction="-1" data-i18n-aria-label="ui.machine.jogYNegative">Y−</button>
+                <button class="button button-secondary" type="button" data-jog-axis="Y" data-jog-screen-direction="down" aria-label="Mover a cabeça para baixo">↓Y+</button>
                 <span aria-hidden="true"></span>
               </div>
               <div class="machine-jog-z" id="machine-jog-z" data-jog-axis-panel="Z" hidden>
@@ -258,11 +264,10 @@
                 <button class="button button-secondary" type="button" data-jog-axis="Z" data-jog-direction="-1" data-i18n-aria-label="ui.machine.jogZNegative">Z−</button>
               </div>
             </div>
-            <p class="help-text" id="machine-jog-status" role="status" data-i18n="ui.machine.jogHelp">Um toque move o eixo pelo passo selecionado. Confira o sentido e mantenha a área livre; os eixos mostrados vêm das configurações GRBL.</p>
+            <p class="help-text" id="machine-jog-status" role="status" data-i18n="ui.machine.jogHelp">As setas movem a cabeça pela área de trabalho; X/Y mostra o sinal enviado ao GRBL. A origem acima ajusta esse sentido.</p>
           </section>
           <p class="help-text" data-i18n="ui.machine.positionHelp">Métodos opcionais e explícitos: “Definir zero aqui” grava a posição atual como X0 Y0 no sistema de coordenadas escolhido (G10 L20); “Homing” move a máquina até os fins de curso ($H) e exige confirmação; “Ler posição” só consulta, sem mover.</p>
           <p class="machine-state" id="machine-state" role="status" data-i18n="ui.machine.disconnected">Desconectado</p>
-          <label class="safety-check" id="machine-safety-check"><input id="safety-confirmed" type="checkbox"><span data-i18n="ui.machine.safety">Confirme: área desimpedida, material correto, exaustão e proteção ocular adequadas. Sei que isto não substitui a parada de emergência física.</span></label>
           <p class="help-text" id="missing-font-status" role="alert" hidden></p>
           <button class="button button-primary full-width" id="start-machine-job" type="button" disabled data-i18n="ui.machine.sendJob">Enviar contornos à máquina</button>
           <button class="button button-secondary full-width" id="preview-machine-job" type="button" data-i18n="ui.machine.preview">Pré-visualizar processo GRBL</button>
@@ -451,20 +456,6 @@
       </div>
       <button class="context-menu-item context-menu-danger" type="button" role="menuitem" data-context-action="remove" data-i18n="ui.inspector.remove">Remover</button>
     </div>
-    <datalist id="font-family-options">
-      <option value="sans-serif" data-i18n="ui.creation.sansSerif">Sem serifa</option>
-      <option value="serif" data-i18n="ui.creation.serif">Com serifa</option>
-      <option value="monospace" data-i18n="ui.creation.monospace">Monoespaçada</option>
-      <option value="Arial"></option>
-      <option value="Helvetica"></option>
-      <option value="Times New Roman"></option>
-      <option value="Georgia"></option>
-      <option value="Verdana"></option>
-      <option value="Courier New"></option>
-      <option value="Segoe UI"></option>
-      <option value="Roboto"></option>
-      <option value="DejaVu Sans"></option>
-    </datalist>
     <script src="./vendor/svgson.js"></script>
     <script type="module" src="./src/app.js"></script>
   </body>

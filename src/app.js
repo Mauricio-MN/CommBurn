@@ -3,7 +3,12 @@ import { pathAspectRatio, restoreProportionPatch } from "./core/aspect.js";
 import { createI18n } from "./core/i18n.js";
 import { importTracedImageSvg } from "./core/image-trace.js";
 import { isFontInstalled, missingFontFamilies } from "./font-availability.js";
-import { listSystemFontFamilies, showAllFontOptionsOnFocus } from "./ui/font-options.js";
+import {
+  cacheSystemFontFamilies,
+  createFontPicker,
+  listSystemFontFamilies,
+  readCachedSystemFontFamilies
+} from "./ui/font-options.js";
 import { parseProject, serializeProject } from "./core/project.js";
 import { ImageEditor as RasterImageEditor } from "../node_modules/@jodit/image-editor/dist/jodit-image-editor.js";
 import { CanvasController, getSelectionBounds } from "./ui/canvas-controller.js";
@@ -190,8 +195,32 @@ stageBackgroundInput.addEventListener("input", () => {
   applyStageBackground(artboard, color);
   try { localStorage.setItem(STAGE_BACKGROUND_STORAGE_KEY, color); } catch {}
 });
-const fontOptionsList = byId("font-family-options");
 const fontListStatus = byId("font-list-status");
+let systemFontFamilies = [];
+try { systemFontFamilies = readCachedSystemFontFamilies(localStorage); } catch {}
+const fontPickers = [];
+
+function getFontChoices() {
+  const builtIn = [
+    { family: "sans-serif", label: i18n.t("ui.creation.sansSerif") },
+    { family: "serif", label: i18n.t("ui.creation.serif") },
+    { family: "monospace", label: i18n.t("ui.creation.monospace") },
+    ...["Arial", "Helvetica", "Times New Roman", "Georgia", "Verdana", "Courier New", "Segoe UI", "Roboto"]
+      .map((family) => ({ family }))
+  ];
+  const known = new Set(builtIn.map(({ family }) => family.toLowerCase()));
+  return [...builtIn, ...systemFontFamilies
+    .filter((family) => !known.has(family.toLowerCase()))
+    .map((family) => ({ family }))];
+}
+
+for (const input of [fontFamilyInput, byId("object-font")]) {
+  fontPickers.push(createFontPicker(input, {
+    getFonts: getFontChoices,
+    fontFaceSet: document.fonts,
+    emptyText: i18n.t("ui.creation.noFontMatches")
+  }));
+}
 
 // Installed fonts need a user gesture and browser permission; the typed-name flow stays available either way.
 let systemFontsState = "idle";
@@ -200,22 +229,18 @@ async function loadSystemFonts() {
   systemFontsState = "loading";
   const { status, families } = await listSystemFontFamilies(window);
   if (status !== "loaded") {
-    systemFontsState = "idle";
+    systemFontsState = "failed";
     fontListStatus.hidden = false;
     fontListStatus.textContent = i18n.t(status === "unsupported" ? "ui.creation.systemFontsUnsupported" : "ui.creation.systemFontsDenied");
     return;
   }
   systemFontsState = "loaded";
+  systemFontFamilies = families;
+  try { cacheSystemFontFamilies(localStorage, families); } catch {}
+  for (const picker of fontPickers) picker.refresh();
   fontListStatus.hidden = true;
-  fontOptionsList.querySelectorAll("option[data-system-font]").forEach((option) => option.remove());
-  for (const family of families) {
-    const option = document.createElement("option");
-    option.value = family;
-    option.dataset.systemFont = "";
-    fontOptionsList.append(option);
-  }
 }
-byId("load-system-fonts").addEventListener("click", loadSystemFonts);
+byId("load-system-fonts").addEventListener("click", () => { void loadSystemFonts(); });
 // The desktop app lists installed fonts on the first click in a font field (the gesture the browser
 // API requires), so it needs no button. Fonts are never embedded in project or SVG files.
 if (window.commburnDesktop) {
@@ -226,9 +251,6 @@ if (window.commburnDesktop) {
     });
   }
 }
-// Must run before the editor's own "change" listeners are registered.
-showAllFontOptionsOnFocus(fontFamilyInput);
-showAllFontOptionsOnFocus(byId("object-font"));
 
 // Blank input falls back to the generic sans-serif family, matching the default in new projects.
 function normalizeFontFamily(value) {
@@ -258,6 +280,12 @@ const startMachineButton = byId("start-machine-job");
 const machineJobControlButtons = [...document.querySelectorAll("[data-machine-job-control]")];
 const machineJogButtons = [...document.querySelectorAll("[data-jog-axis]")];
 const machineJogFeed = byId("machine-jog-feed");
+const MACHINE_JOG_PAD_DIRECTIONS = {
+  up: { axis: "Y", arrow: "↑", multiplier: -1, label: "jogScreenUp" },
+  down: { axis: "Y", arrow: "↓", multiplier: 1, label: "jogScreenDown" },
+  left: { axis: "X", arrow: "←", multiplier: -1, label: "jogScreenLeft" },
+  right: { axis: "X", arrow: "→", multiplier: 1, label: "jogScreenRight" }
+};
 const MACHINE_POLL_INTERVAL_MS = 100;
 const JOB_STOPPED_MESSAGE = "Job stopped; controller was reset";
 const machineState = byId("machine-state");
@@ -345,6 +373,35 @@ function readDocument() {
     layers: currentDocument.layers,
     elements: currentDocument.elements
   });
+}
+
+function getJogCoordinateFrame() {
+  return machineFrame({
+    widthMm: currentDocument.widthMm,
+    heightMm: currentDocument.heightMm,
+    origin: { corner: originInput.value }
+  });
+}
+
+function machineJogDirection(button, frame) {
+  const padDirection = MACHINE_JOG_PAD_DIRECTIONS[button.dataset.jogScreenDirection];
+  if (!padDirection) return Number(button.dataset.jogDirection);
+  const axisDirection = padDirection.axis === "X" ? frame.xDirection : frame.yDirection;
+  return padDirection.multiplier * axisDirection;
+}
+
+function updateJogDirectionLabels() {
+  const frame = getJogCoordinateFrame();
+  for (const button of machineJogButtons) {
+    const padDirection = MACHINE_JOG_PAD_DIRECTIONS[button.dataset.jogScreenDirection];
+    if (!padDirection) continue;
+    const direction = machineJogDirection(button, frame);
+    const sign = direction > 0 ? "+" : "−";
+    const label = i18n.t(`ui.machine.${padDirection.label}`, { sign });
+    button.textContent = `${padDirection.arrow}${padDirection.axis}${sign}`;
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  }
 }
 
 class FieldValidationError extends RangeError {
@@ -901,6 +958,7 @@ async function machineApi(path, method = "GET", body) {
 }
 
 function updateMachineControls() {
+  updateJogDirectionLabels();
   const maxSpindleSpeed = Number(byId("machine-smax").value);
   const enabledLayers = currentDocument.layers.filter((layer) => layer.enabled);
   const settingsAreValid = (machineSimulation || (Number.isFinite(maxSpindleSpeed) && maxSpindleSpeed > 0))
@@ -945,7 +1003,11 @@ function updateMachineControls() {
   }
   const jogAxes = new Set(controllerJogAxes.map(({ axis }) => axis));
   const canJog = machineConnected && !machineSimulation && !machineBusy && !machineJogPending && !machineResetFailed && safetyCheckbox.checked;
-  byId("machine-jog-panel").hidden = !machineConnected || machineSimulation || jogAxes.size === 0;
+  byId("machine-jog-panel").hidden = !machineConnected || machineSimulation;
+  byId("machine-jog-axes-unavailable").hidden = jogAxes.size > 0;
+  byId("machine-jog-settings").hidden = jogAxes.size === 0;
+  byId("machine-jog-layout").hidden = jogAxes.size === 0;
+  byId("machine-jog-step").disabled = jogAxes.size === 0 || !machineConnected || machineSimulation || machineBusy || machineJogPending;
   byId("machine-jog-pad").hidden = !jogAxes.has("X") && !jogAxes.has("Y");
   byId("machine-jog-z").hidden = !jogAxes.has("Z");
   machineJogFeed.disabled = !machineConnected || machineSimulation || machineBusy || machineJogPending || jogAxes.size === 0;
@@ -3028,6 +3090,7 @@ for (const input of [widthInput, heightInput]) {
 originInput.addEventListener("change", () => {
   renderPreview();
   commitHistory();
+  updateMachineControls();
 });
 
 // "set" shows the primary selection's value; "relative" starts each delta at 0.
@@ -3608,7 +3671,18 @@ const layersPanel = new LayersPanel(byId("layers-list"), {
     renderPreview();
     commitHistory();
   },
-  onDuplicate: duplicateLayer
+  onDuplicate: duplicateLayer,
+  onMove: (layerId, direction) => {
+    if (direction !== "up" && direction !== "down") return;
+    const index = currentDocument.layers.findIndex((layer) => layer.id === layerId);
+    const targetIndex = index + (direction === "up" ? -1 : 1);
+    if (index < 0 || targetIndex < 0 || targetIndex >= currentDocument.layers.length) return;
+    const layers = [...currentDocument.layers];
+    [layers[index], layers[targetIndex]] = [layers[targetIndex], layers[index]];
+    currentDocument = createDocument({ ...currentDocument, layers });
+    renderPreview();
+    commitHistory();
+  }
 });
 
 byId("add-layer").addEventListener("click", (event) => {
@@ -3975,7 +4049,7 @@ for (const button of machineJogButtons) button.addEventListener("click", async (
     }));
     return;
   }
-  const distanceMm = Number(byId("machine-jog-step").value) * Number(button.dataset.jogDirection);
+  const distanceMm = Number(byId("machine-jog-step").value) * machineJogDirection(button, getJogCoordinateFrame());
   machineJogPending = true;
   byId("machine-jog-status").textContent = i18n.t("ui.machine.jogMoving", {
     axis,

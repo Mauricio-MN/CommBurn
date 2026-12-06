@@ -97,7 +97,7 @@ test("manual jog uses configured GRBL axes, metric increments, and per-axis spee
   connection.programEnded = true;
   await connection.jog("x", -0.1, 500);
   assert.equal(connection.cancelRequested, false);
-  assert.ok(serialPort.writes.includes("$J=G91 G21 X-0.1 F500\n"));
+  assert.ok(serialPort.writes.includes("$J=G91G21X-0.1F500\n"));
   await assert.rejects(connection.jog("Z", 1, 301), /exceeds the configured maximum/);
   await assert.rejects(connection.jog("A", 1, 100), /Jog axis must be X, Y, or Z/);
   connection.resetFailed = true;

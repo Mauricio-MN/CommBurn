@@ -69,6 +69,48 @@ async function layerGlow(page) {
   });
 }
 
+test("text font picker previews fonts, scrolls through cached families, and supports keyboard selection", { timeout: 30_000 }, async (t) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  t.after(() => context.close());
+  const cachedFamilies = Array.from({ length: 60 }, (_, index) => `Cached Font ${String(index + 1).padStart(2, "0")}`);
+  await context.addInitScript((families) => {
+    localStorage.setItem("commburn.systemFontFamilies.v1", JSON.stringify(families));
+  }, cachedFamilies);
+  const page = await context.newPage();
+  page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+  await page.goto(server.url, { waitUntil: "load" });
+
+  const input = page.locator("#font-family");
+  await input.focus();
+  const listbox = page.locator("#font-family-options");
+  await listbox.waitFor({ state: "visible" });
+  assert.equal(await input.getAttribute("role"), "combobox");
+  assert.equal(await input.getAttribute("aria-expanded"), "true");
+  assert.equal(await listbox.getAttribute("role"), "listbox");
+  assert.ok(await listbox.locator('[role="option"]').count() >= cachedFamilies.length);
+  const scroll = await listbox.evaluate((element) => ({
+    height: element.clientHeight,
+    contentHeight: element.scrollHeight,
+    overflow: getComputedStyle(element).overflowY
+  }));
+  assert.equal(scroll.overflow, "auto");
+  assert.ok(scroll.contentHeight > scroll.height, "font list has a bounded, scrollable viewport");
+  const firstPreview = listbox.locator(".font-picker-preview").first();
+  const lastOption = listbox.locator('[role="option"]').last();
+  const lastPreview = lastOption.locator(".font-picker-preview");
+  await page.waitForFunction((node) => node?.dataset.warmed === "true", await firstPreview.elementHandle());
+  assert.equal(await lastPreview.getAttribute("data-warmed"), null, "off-screen font previews are not loaded eagerly");
+  await lastOption.scrollIntoViewIfNeeded();
+  await page.waitForFunction((node) => node?.dataset.warmed === "true", await lastPreview.elementHandle());
+
+  await input.fill("Cached Font 60");
+  assert.equal(await listbox.locator('[role="option"]').count(), 1);
+  await input.press("ArrowDown");
+  await input.press("Enter");
+  assert.equal(await input.inputValue(), "Cached Font 60");
+  assert.equal(await input.getAttribute("aria-expanded"), "false");
+});
+
 test("sidebar navigation and compact layers keep settings accessible across screen sizes", { timeout: 30_000 }, async (t) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   t.after(() => context.close());
@@ -116,6 +158,38 @@ test("sidebar navigation and compact layers keep settings accessible across scre
   assert.equal(await fill.locator('[data-layer-property="fillAlgorithm"]').isVisible(), true);
   const overflow = await page.locator(".sidebar").evaluate((sidebar) => sidebar.scrollWidth - sidebar.clientWidth);
   assert.ok(overflow <= 1, `sidebar overflows horizontally by ${overflow}px`);
+});
+
+test("layer move controls reorder the saved layer list", { timeout: 30_000 }, async (t) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+  t.after(() => context.close());
+  await context.addInitScript(() => {
+    Object.defineProperty(window, "showSaveFilePicker", { value: undefined, configurable: true });
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+  await page.goto(server.url, { waitUntil: "load" });
+  await page.locator("#svg-file-input").setInputFiles({
+    name: "layer-order.commburn.json", mimeType: "application/json",
+    buffer: Buffer.from(serializeProject({
+      widthMm: 40, heightMm: 30,
+      layers: [{ id: "first", name: "First" }, { id: "second", name: "Second" }],
+      elements: []
+    }))
+  });
+
+  const firstLayer = page.locator('#layers-list [data-layer-id="first"]');
+  const secondLayer = page.locator('#layers-list [data-layer-id="second"]');
+  assert.equal(await firstLayer.locator('[data-layer-move="up"]').isDisabled(), true);
+  assert.equal(await secondLayer.locator('[data-layer-move="down"]').isDisabled(), true);
+  await firstLayer.locator('[data-layer-move="down"]').click();
+  assert.equal(await firstLayer.locator("[data-layer-select]").evaluate((button) => button === document.activeElement), true);
+  assert.deepEqual(
+    await page.locator("#layers-list [data-layer-id]").evaluateAll((items) => items.map((item) => item.dataset.layerId)),
+    ["second", "first"]
+  );
+  const savedDocument = await saveDocument(page);
+  assert.deepEqual(savedDocument.layers.map(({ id }) => id), ["second", "first"]);
 });
 
 test("decorative fill choices generate the same preview and G-code as the saved project", { timeout: 30_000 }, async (t) => {
@@ -615,7 +689,7 @@ test("the simulated controller keeps a paused job available after closing its vi
   await page.waitForFunction(() => !document.querySelector("#simulate-machine").disabled);
 });
 
-test("manual jog shows configured axes and sends only the selected metric step", { timeout: 30_000 }, async (t) => {
+test("manual jog follows the work origin and sends the selected metric step", { timeout: 30_000 }, async (t) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   t.after(() => context.close());
   const page = await context.newPage();
@@ -636,16 +710,62 @@ test("manual jog shows configured axes and sends only the selected metric step",
     }
   });
   await page.goto(server.url, { waitUntil: "load" });
+  assert.equal(await page.locator("#machine-jog-coordinates").isVisible(), true);
   await page.locator("#machine-jog-panel").waitFor({ state: "visible" });
   assert.equal(await page.locator('[data-jog-axis="Z"]').first().isVisible(), false);
+  const jogButton = page.locator('[data-jog-screen-direction="right"]');
+  assert.equal((await jogButton.textContent()).trim(), "→X+");
+  assert.equal(await jogButton.isDisabled(), true);
   await page.locator("#safety-confirmed").check();
+  assert.equal(await jogButton.isEnabled(), true);
+  assert.match(await jogButton.evaluate((button) => getComputedStyle(button).backgroundImage), /linear-gradient/);
   await page.locator("#machine-jog-step").selectOption("10");
   await page.locator("#machine-jog-feed").fill("500");
   const jogRequest = page.waitForRequest((request) => request.url().endsWith("/api/jog"));
-  await page.locator('[data-jog-axis="X"][data-jog-direction="1"]').click();
+  await jogButton.click();
   assert.deepEqual((await jogRequest).postDataJSON(), {
     axis: "X", distanceMm: 10, feedMmPerMinute: 500, safetyConfirmed: true
   });
+  const upButton = page.locator('[data-jog-screen-direction="up"]');
+  assert.equal((await upButton.textContent()).trim(), "↑Y−");
+  await page.locator('[data-origin-corner="bottom-left"]').click();
+  assert.equal((await upButton.textContent()).trim(), "↑Y+");
+  const upJogRequest = page.waitForRequest((request) => request.url().endsWith("/api/jog"));
+  await upButton.click();
+  assert.deepEqual((await upJogRequest).postDataJSON(), {
+    axis: "Y", distanceMm: 10, feedMmPerMinute: 500, safetyConfirmed: true
+  });
+  await page.locator('[data-origin-corner="top-right"]').click();
+  assert.equal((await jogButton.textContent()).trim(), "→X−");
+  const rightJogRequest = page.waitForRequest((request) => request.url().endsWith("/api/jog"));
+  await jogButton.click();
+  assert.deepEqual((await rightJogRequest).postDataJSON(), {
+    axis: "X", distanceMm: -10, feedMmPerMinute: 500, safetyConfirmed: true
+  });
+});
+
+test("manual jog explains when controller settings provide no supported axes", { timeout: 30_000 }, async (t) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/connection-status") {
+      await route.fulfill({ json: { connected: true, simulated: false, busy: false, jogging: false, resetFailed: false, settings: { "$30": 1000 }, jobStatus: { state: "idle", completed: 0, total: 0 } } });
+    } else if (path === "/api/settings") {
+      await route.fulfill({ json: { settings: { "$30": 1000 }, settingsError: null } });
+    } else if (path === "/api/plugins") {
+      await route.fulfill({ json: { plugins: [] } });
+    } else {
+      await route.continue();
+    }
+  });
+  await page.goto(server.url, { waitUntil: "load" });
+  await page.locator("#machine-jog-panel").waitFor({ state: "visible" });
+  assert.equal(await page.locator("#machine-jog-axes-unavailable").isVisible(), true);
+  assert.match(await page.locator("#machine-jog-axes-unavailable").textContent(), /\$130.*\$110/);
+  assert.equal(await page.locator("#machine-jog-layout").isVisible(), false);
 });
 
 test("grid and rulers stay visible and become more precise as the stage zooms", { timeout: 30_000 }, async (t) => {

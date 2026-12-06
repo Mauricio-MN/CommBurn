@@ -254,7 +254,7 @@ export class GrblConnection {
       if (state !== "Idle") throw new Error(`Cannot jog while the controller is in ${state ?? "an unknown"} state`);
 
       const format = (value) => Number(value.toFixed(3)).toString();
-      const command = `$J=G91 G21 ${normalizedAxis}${format(distanceMm)} F${format(feedMmPerMinute)}`;
+      const command = `$J=G91G21${normalizedAxis}${format(distanceMm)}F${format(feedMmPerMinute)}`;
       const timeoutMs = Math.ceil(Math.abs(distanceMm) / feedMmPerMinute * 60_000 * 2 + 10_000);
       await this.sendLine(command);
       await this.waitForIdle({ pollIntervalMs: 100, timeoutMs });

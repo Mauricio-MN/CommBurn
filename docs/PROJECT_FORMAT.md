@@ -15,6 +15,8 @@ O envelope persistido é JSON UTF-8 no formato `commburn-project`. A versão 4 a
 
 A versão do formato editável é independente da versão do aplicativo em `package.json`. O modelo dentro de `document` continua sendo validado por `createDocument`; coordenadas, dimensões, fontes, camadas e objetos conservam seus valores e identificadores.
 
+A ordem do array `document.layers` é significativa: ela define a ordem de exibição dos grupos SVG e a ordem em que as camadas habilitadas entram no plano de trabalho da máquina. A UI permite reordenar a lista sem alterar os objetos nem seus `layerId`; `objectOrder` é uma regra distinta que ordena objetos dentro de cada camada. Reordenar usa o array já persistido e não requer mudança de schema.
+
 ## Conversões
 
 `src/core/project-conversions.js` contém as conversões entre versões. `parseProject` converte para a versão atual antes de validar e criar o modelo. Cada conversão precisa avançar exatamente uma versão. Versões futuras ou envelopes desconhecidos são recusados sem tentar adivinhar, descartar ou regravar seus dados.

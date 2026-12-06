@@ -150,7 +150,7 @@ test("manual jog is guarded by safety confirmation and excludes concurrent contr
   assert.equal(settings.status, 400);
   assert.match(settings.body.error, /movimento/i);
   assert.deepEqual(await jogPromise, { status: 200, body: { completed: true } });
-  assert.ok(serialPorts[0].writes.includes("$J=G91 G21 X10 F500\n"));
+  assert.ok(serialPorts[0].writes.includes("$J=G91G21X10F500\n"));
   await request("/api/disconnect", {});
 });
 

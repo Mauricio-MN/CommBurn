@@ -438,8 +438,13 @@ test("stage background is not overridden by the editor theme", () => {
   assert.match(css, /\.artboard\s*\{[^}]*background:\s*var\(--artboard-bg,\s*#ffffff\)/);
 });
 
-test("system font listing reports unsupported, failed, and sorted de-duplicated families", async () => {
-  const { listSystemFontFamilies } = await import("../src/ui/font-options.js");
+test("system font listing reports unsupported, failed, sorted families, and caches authorized names", async () => {
+  const {
+    cacheSystemFontFamilies,
+    listSystemFontFamilies,
+    readCachedSystemFontFamilies,
+    SYSTEM_FONT_CACHE_KEY
+  } = await import("../src/ui/font-options.js");
   assert.deepEqual(await listSystemFontFamilies({}), { status: "unsupported", families: [] });
   assert.deepEqual(
     await listSystemFontFamilies({ queryLocalFonts: async () => { throw new Error("denied"); } }),
@@ -456,35 +461,15 @@ test("system font listing reports unsupported, failed, and sorted de-duplicated 
     }),
     { status: "loaded", families: ["Arial", "Verdana"] }
   );
-});
 
-test("font fields clear on focus to list every option and restore untouched values without a change", async () => {
-  const { showAllFontOptionsOnFocus } = await import("../src/ui/font-options.js");
-  const input = new EventTarget();
-  input.value = "Arial";
-  showAllFontOptionsOnFocus(input);
-  let changes = 0;
-  input.addEventListener("change", () => { changes += 1; });
-
-  input.dispatchEvent(new Event("focus"));
-  assert.equal(input.value, "");
-  // Clearing makes the browser report an empty change: it is swallowed and the font is kept.
-  input.dispatchEvent(new Event("change"));
-  assert.equal(input.value, "Arial");
-  assert.equal(changes, 0);
-  input.dispatchEvent(new Event("blur"));
-  assert.equal(input.value, "Arial");
-
-  input.dispatchEvent(new Event("focus"));
-  input.value = "Verdana";
-  input.dispatchEvent(new Event("change"));
-  assert.equal(changes, 1);
-  input.dispatchEvent(new Event("blur"));
-  assert.equal(input.value, "Verdana");
-
-  input.dispatchEvent(new Event("focus"));
-  input.dispatchEvent(new Event("blur"));
-  assert.equal(input.value, "Verdana");
+  const values = new Map([[SYSTEM_FONT_CACHE_KEY, "not-json"]]);
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value)
+  };
+  assert.deepEqual(readCachedSystemFontFamilies(storage), []);
+  assert.equal(cacheSystemFontFamilies(storage, ["Verdana", "Arial", "Verdana", ""]), true);
+  assert.deepEqual(readCachedSystemFontFamilies(storage), ["Arial", "Verdana"]);
 });
 
 test("missing font families are listed once per name, only for text objects that lack the font", async () => {
@@ -517,12 +502,17 @@ test("loading a project or SVG warns about fonts missing on this computer", () =
   assert.match(app, /\$\{imageNotice\}\$\{missingFontNotice\(\)\}/);
 });
 
-test("text creation and inspector expose bold and italic toggles", () => {
+test("text creation and inspector expose accessible, previewable font pickers and bold/italic toggles", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   for (const id of ["new-font-bold", "new-font-italic", "object-font-bold", "object-font-italic", "load-system-fonts", "font-list-status"]) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
+  assert.doesNotMatch(html, /<datalist id="font-family-options"/);
+  assert.match(html, /id="font-family" type="text"/);
+  assert.match(html, /id="object-font" type="text"/);
   const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  assert.match(app, /createFontPicker\(input/);
+  assert.match(app, /cacheSystemFontFamilies\(localStorage, families\)/);
   assert.match(app, /fontWeight: byId\("new-font-bold"\)\.checked \? "bold" : "normal"/);
   assert.match(app, /fontStyle: byId\("new-font-italic"\)\.checked \? "italic" : "normal"/);
   assert.match(app, /input\.id === "object-font-bold"/);

@@ -323,9 +323,15 @@
   .tool-button.is-active { color: #ffc774; background: linear-gradient(180deg, rgb(239 155 53 / 30%) 0%, #2a2c33 100%); border-color: var(--mobile-accent); }
   .tool-button > span:first-child { color: #d6d9e2; }
   .layer-card { background: #2f3139; border-color: #3a3d46; }
+  .layer-move, .layer-duplicate, .layer-remove { color: #e6e8ee; background: #2a2c33; border-color: #3a3d46; }
+  .layer-move:hover:not(:disabled), .layer-duplicate:hover { background: #363841; }
   .layer-card.is-active { background: linear-gradient(90deg, rgb(239 155 53 / 22%) 0%, #2f3139 60%); }
   .locale-control select, .mobile-more-slot select { color: #e6e8ee; background: #2f3139; border-color: #3a3d46; }
   .machine-warning { color: #f3d9a4; background: linear-gradient(90deg, #3a2d18 0%, #2e2516 70%); }
+  .font-picker-options { background: #26282f; border-color: #3a3d46; box-shadow: 0 8px 22px rgb(0 0 0 / 40%); }
+  .font-picker-option { color: #e6e8ee; }
+  .font-picker-option:hover, .font-picker-option[aria-selected="true"] { background: #32343d; }
+  .font-picker-preview, .font-picker-empty { color: #aab0bd; }
   .notice-log, .notice { background: #2a2c33; border-color: #3a3d46; color: #e6e8ee; }
   .context-menu, .context-submenu-list { background: #26282f; border-color: #3a3d46; }
   .context-menu-item { color: #e6e8ee; }

@@ -125,6 +125,26 @@ test("layer configurations and object layer references are validated", () => {
   }), /six-digit hexadecimal/);
 });
 
+test("GRBL processes layers in the order stored in the document", () => {
+  const plan = planGrblJob({
+    widthMm: 40,
+    heightMm: 30,
+    layers: [
+      { id: "first", operation: "engrave" },
+      { id: "second", operation: "cut" }
+    ],
+    elements: [
+      { id: "first-shape", type: "rect", xMm: 2, yMm: 2, widthMm: 3, heightMm: 3, layerId: "first" },
+      { id: "second-shape", type: "rect", xMm: 10, yMm: 2, widthMm: 3, heightMm: 3, layerId: "second" }
+    ]
+  }, { maxSpindleSpeed: 1000 });
+
+  assert.deepEqual(
+    plan.paths.filter(({ kind }) => kind === "work").map(({ layerId }) => layerId),
+    ["first", "second"]
+  );
+});
+
 test("GRBL filled layers reject unsafe scan-line counts", () => {
   assert.throws(() => renderGrblJob({
     layers: [{ id: "dense", operation: "fill", fillSpacingMm: 0.000001 }],

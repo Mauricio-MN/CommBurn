@@ -49,7 +49,7 @@ const sectionTabs = [
   ['[data-ui-module="text-creation"]', "create"],
   ['[data-ui-module="shape-creation"]', "create"],
   ["#sidebar-area", "area"],
-  ['[data-ui-module="coordinate-settings"]', "area"],
+  ['[data-ui-module="coordinate-settings"]', "machine"],
   ["#machine-panel", "machine"],
   ["#object-inspector", "object"]
 ];

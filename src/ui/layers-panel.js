@@ -35,10 +35,10 @@ const FIELD_UNITS = {
 };
 
 export class LayersPanel {
-  constructor(root, { onSelect, onAdd, onUpdate, onDelete, onDuplicate, t = (key) => key }) {
+  constructor(root, { onSelect, onAdd, onUpdate, onDelete, onDuplicate, onMove, t = (key) => key }) {
     this.root = root;
     this.t = t;
-    this.callbacks = { onSelect, onAdd, onUpdate, onDelete, onDuplicate };
+    this.callbacks = { onSelect, onAdd, onUpdate, onDelete, onDuplicate, onMove };
     root.addEventListener("click", (event) => this.handleClick(event));
     root.addEventListener("change", (event) => this.handleChange(event));
     root.addEventListener("input", (event) => this.handleInput(event));
@@ -87,7 +87,9 @@ export class LayersPanel {
       duplicate.textContent = "⧉";
       duplicate.title = t("ui.layers.duplicateTooltip");
       duplicate.setAttribute("aria-label", duplicate.title);
-      header.append(select, duplicate, remove);
+      const moveUp = this.createMoveButton("up", t("ui.layers.moveUpTooltip"), layers[0]?.id === layer.id);
+      const moveDown = this.createMoveButton("down", t("ui.layers.moveDownTooltip"), layers.at(-1)?.id === layer.id);
+      header.append(select, moveUp, moveDown, duplicate, remove);
 
       const settings = document.createElement("div");
       settings.className = "layer-settings";
@@ -155,6 +157,18 @@ export class LayersPanel {
     return heading;
   }
 
+  createMoveButton(direction, label, disabled) {
+    const button = document.createElement("button");
+    button.className = "layer-move";
+    button.type = "button";
+    button.dataset.layerMove = direction;
+    button.textContent = direction === "up" ? "↑" : "↓";
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.disabled = disabled;
+    return button;
+  }
+
   createField(labelKey, control) {
     const labelText = this.t(labelKey);
     const label = document.createElement("label");
@@ -216,6 +230,14 @@ export class LayersPanel {
       this.callbacks.onDelete(item.dataset.layerId);
     } else if (event.target.closest("[data-layer-duplicate]")) {
       this.callbacks.onDuplicate(item.dataset.layerId);
+    } else if (event.target.closest("[data-layer-move]")) {
+      const direction = event.target.closest("[data-layer-move]").dataset.layerMove;
+      if (direction !== "up" && direction !== "down") return;
+      this.callbacks.onMove(item.dataset.layerId, direction);
+      const movedItem = [...this.root.querySelectorAll("[data-layer-id]")]
+        .find((layer) => layer.dataset.layerId === item.dataset.layerId);
+      const moveButton = movedItem?.querySelector(`[data-layer-move="${direction}"]:not(:disabled)`);
+      (moveButton ?? movedItem?.querySelector("[data-layer-select]"))?.focus({ preventScroll: true });
     } else if (event.target.closest("[data-layer-select]")) {
       this.callbacks.onSelect(item.dataset.layerId);
     }
