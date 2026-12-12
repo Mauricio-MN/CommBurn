@@ -166,9 +166,12 @@
   /* App bar: uma linha com título, Salvar e menu de overflow */
   .topbar { flex: 0 0 auto; flex-wrap: nowrap; gap: 8px; height: 56px; padding: 0 8px 0 16px; }
   .brand { flex: 1 1 auto; min-width: 0; font-size: 17px; order: 0; }
+  .brand span { display: none; }
   .brand-mark { width: 24px; height: 24px; }
   .topbar-end { order: 1; display: flex; margin-left: 0; gap: 6px; }
   .topbar-end > .unit-pill { display: none; }
+  /* Exportar SVG já está no menu ⋮ (Arquivo); aqui sobraria e empurraria Salvar para fora da tela */
+  .topbar-end > [data-action="export"] { display: none; }
   #save-project { min-height: 36px; padding: 0 16px; font-size: 14px; border-radius: 18px; }
   .menu-bar { order: 2; height: 40px; }
   .menu > summary { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; font-size: 0; border-radius: 50%; }
@@ -262,7 +265,7 @@
     background: #f2f5fa;
     scrollbar-width: none;
   }
-  .sidebar-nav a { flex: 0 0 auto; min-height: 36px; display: inline-flex; align-items: center; padding: 6px 12px; font-size: 13px; }
+  .sidebar-nav a { flex: 1 0 auto; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; padding: 6px 8px; font-size: 12px; white-space: nowrap; }
   .sidebar .panel { padding: 12px; }
   .tool-button { font-size: 10px; }
 }

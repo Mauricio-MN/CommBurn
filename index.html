@@ -86,18 +86,6 @@
             </select>
           </label>
           <p class="help-text" id="laser-power-mode-status" role="status"></p>
-          <label class="field" data-i18n="ui.document.startMode">Posição inicial<select id="start-mode">
-            <option value="absolute" data-i18n="ui.document.startAbsolute">Coordenadas absolutas</option>
-            <option value="head" data-i18n="ui.document.startHead">Posição atual do laser</option>
-          </select></label>
-          <div class="field" id="start-anchor-field"><span id="start-anchor-label" data-i18n="ui.document.startAnchor">Ponto do desenho sob a cabeça</span>
-            <div class="origin-grid" role="radiogroup" aria-labelledby="start-anchor-label">
-              <button type="button" class="origin-dot" data-anchor-point="top-left" role="radio" aria-checked="true" aria-label="Canto superior esquerdo" data-i18n-aria-label="ui.document.topLeft"></button><button type="button" class="origin-dot" data-anchor-point="top-center" role="radio" aria-checked="false" aria-label="Centro superior" data-i18n-aria-label="ui.document.topCenter"></button><button type="button" class="origin-dot" data-anchor-point="top-right" role="radio" aria-checked="false" aria-label="Canto superior direito" data-i18n-aria-label="ui.document.topRight"></button>
-              <button type="button" class="origin-dot" data-anchor-point="left-center" role="radio" aria-checked="false" aria-label="Centro esquerdo" data-i18n-aria-label="ui.document.leftCenter"></button><button type="button" class="origin-dot" data-anchor-point="center" role="radio" aria-checked="false" aria-label="Centro" data-i18n-aria-label="ui.document.center"></button><button type="button" class="origin-dot" data-anchor-point="right-center" role="radio" aria-checked="false" aria-label="Centro direito" data-i18n-aria-label="ui.document.rightCenter"></button>
-              <button type="button" class="origin-dot" data-anchor-point="bottom-left" role="radio" aria-checked="false" aria-label="Canto inferior esquerdo" data-i18n-aria-label="ui.document.bottomLeft"></button><button type="button" class="origin-dot" data-anchor-point="bottom-center" role="radio" aria-checked="false" aria-label="Centro inferior" data-i18n-aria-label="ui.document.bottomCenter"></button><button type="button" class="origin-dot" data-anchor-point="bottom-right" role="radio" aria-checked="false" aria-label="Canto inferior direito" data-i18n-aria-label="ui.document.bottomRight"></button>
-            </div>
-            <input id="start-anchor" type="hidden" value="top-left">
-          </div>
           <details class="advanced-details"><summary data-i18n="ui.document.advanced">Avançado</summary>
           <label class="field" data-i18n="ui.document.workSystem">Sistema de coordenadas do controlador<select id="work-system">
             <option value="" data-i18n="ui.document.workSystemDefault">Atual do controlador (não enviar)</option>
@@ -105,7 +93,6 @@
             <option value="G57">G57</option><option value="G58">G58</option><option value="G59">G59</option>
           </select></label></details>
           <label class="toggle"><input id="show-job-markers" type="checkbox" checked><span class="toggle-track"></span> <span data-i18n="ui.document.showMarkers">Mostrar origem, início e fim no desenho</span></label>
-          <p class="help-text" data-i18n="ui.document.coordinatesHelp">Em coordenadas absolutas, defina o zero no controlador. Na posição atual, coloque a cabeça no ponto escolhido do desenho: o trabalho usa movimentos relativos sem alterar o zero. Confira manualmente se toda a trajetória cabe na máquina; o CommBurn não lê sensores.</p>
         </section>
 
         <section class="panel" id="sidebar-create" data-ui-module="object-defaults" data-extension-slot="object-creation">
@@ -229,6 +216,23 @@
               </div>
               <input id="origin" type="hidden" value="top-left">
             </div>
+            <div class="toggle-row">
+              <label class="toggle"><input id="flip-x" type="checkbox"><span class="toggle-track"></span> <span data-i18n="ui.document.flipX">Inverter esquerda/direita</span></label>
+              <label class="toggle"><input id="flip-y" type="checkbox"><span class="toggle-track"></span> <span data-i18n="ui.document.flipY">Inverter cima/baixo</span></label>
+            </div>
+            <label class="field" data-i18n="ui.document.startMode">Posição inicial<select id="start-mode">
+              <option value="absolute" data-i18n="ui.document.startAbsolute">Coordenadas absolutas</option>
+              <option value="head" data-i18n="ui.document.startHead">Posição atual do laser</option>
+            </select></label>
+            <div class="field" id="start-anchor-field" hidden><span id="start-anchor-label" data-i18n="ui.document.startAnchor">Ponto do desenho sob a cabeça</span>
+              <div class="origin-grid" role="radiogroup" aria-labelledby="start-anchor-label">
+                <button type="button" class="origin-dot" data-anchor-point="top-left" role="radio" aria-checked="true" aria-label="Canto superior esquerdo" data-i18n-aria-label="ui.document.topLeft"></button><button type="button" class="origin-dot" data-anchor-point="top-center" role="radio" aria-checked="false" aria-label="Centro superior" data-i18n-aria-label="ui.document.topCenter"></button><button type="button" class="origin-dot" data-anchor-point="top-right" role="radio" aria-checked="false" aria-label="Canto superior direito" data-i18n-aria-label="ui.document.topRight"></button>
+                <button type="button" class="origin-dot" data-anchor-point="left-center" role="radio" aria-checked="false" aria-label="Centro esquerdo" data-i18n-aria-label="ui.document.leftCenter"></button><button type="button" class="origin-dot" data-anchor-point="center" role="radio" aria-checked="false" aria-label="Centro" data-i18n-aria-label="ui.document.center"></button><button type="button" class="origin-dot" data-anchor-point="right-center" role="radio" aria-checked="false" aria-label="Centro direito" data-i18n-aria-label="ui.document.rightCenter"></button>
+                <button type="button" class="origin-dot" data-anchor-point="bottom-left" role="radio" aria-checked="false" aria-label="Canto inferior esquerdo" data-i18n-aria-label="ui.document.bottomLeft"></button><button type="button" class="origin-dot" data-anchor-point="bottom-center" role="radio" aria-checked="false" aria-label="Centro inferior" data-i18n-aria-label="ui.document.bottomCenter"></button><button type="button" class="origin-dot" data-anchor-point="bottom-right" role="radio" aria-checked="false" aria-label="Canto inferior direito" data-i18n-aria-label="ui.document.bottomRight"></button>
+              </div>
+              <input id="start-anchor" type="hidden" value="top-left">
+            </div>
+            <p class="help-text" data-i18n="ui.document.coordinatesHelp">Em coordenadas absolutas, defina o zero no controlador. Na posição atual, coloque a cabeça no ponto escolhido do desenho: o trabalho usa movimentos relativos sem alterar o zero. Confira manualmente se toda a trajetória cabe na máquina; o CommBurn não lê sensores.</p>
           </section>
           <section class="machine-jog-panel" id="machine-jog-panel" aria-labelledby="machine-jog-title" hidden>
             <h3 id="machine-jog-title" data-i18n="ui.machine.jogTitle">Movimento manual</h3>

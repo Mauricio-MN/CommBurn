@@ -728,14 +728,14 @@ test("manual jog follows the work origin and sends the selected metric step", { 
   });
   const upButton = page.locator('[data-jog-screen-direction="up"]');
   assert.equal((await upButton.textContent()).trim(), "↑Y−");
-  await page.locator('[data-origin-corner="bottom-left"]').click();
+  await page.locator('#machine-jog-coordinates [data-origin-corner="bottom-left"]').click();
   assert.equal((await upButton.textContent()).trim(), "↑Y+");
   const upJogRequest = page.waitForRequest((request) => request.url().endsWith("/api/jog"));
   await upButton.click();
   assert.deepEqual((await upJogRequest).postDataJSON(), {
     axis: "Y", distanceMm: 10, feedMmPerMinute: 500, safetyConfirmed: true
   });
-  await page.locator('[data-origin-corner="top-right"]').click();
+  await page.locator('#machine-jog-coordinates [data-origin-corner="top-right"]').click();
   assert.equal((await jogButton.textContent()).trim(), "→X−");
   const rightJogRequest = page.waitForRequest((request) => request.url().endsWith("/api/jog"));
   await jogButton.click();

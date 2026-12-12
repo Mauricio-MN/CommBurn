@@ -34,8 +34,9 @@ zoomControls.append(
   document.getElementById("grid-toggle")
 );
 
-// Configuration actions move into the bottom panel.
+// Configuration actions move into the bottom panel and show only with the Machine tab, not above every tab.
 mobileMoreSlot.append(localeControl, presentationButton, exportButton);
+mobileMoreSlot.dataset.androidTab = "machine";
 
 // Rail and bottom panel fill the phone; the board is sized against the rail width.
 setBoardReserve({ stageHorizontal: 64 + 16, drawingInset: 34, stageVertical: 4 + 12 });

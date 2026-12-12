@@ -154,6 +154,16 @@ for (const button of originButtons) {
     originInput.dispatchEvent(new Event("change"));
   });
 }
+const flipXInput = byId("flip-x");
+const flipYInput = byId("flip-y");
+function readOrigin() {
+  return { corner: originInput.value, flipX: flipXInput.checked, flipY: flipYInput.checked };
+}
+function setOrigin(origin) {
+  setOriginCorner(origin.corner);
+  flipXInput.checked = Boolean(origin.flipX);
+  flipYInput.checked = Boolean(origin.flipY);
+}
 const startAnchorInput = byId("start-anchor");
 const startAnchorButtons = [...document.querySelectorAll("[data-anchor-point]")];
 function setStartAnchor(point) {
@@ -369,7 +379,7 @@ function readDocument() {
   return createDocument({
     widthMm: Number(widthInput.value),
     heightMm: Number(heightInput.value),
-    origin: { corner: originInput.value },
+    origin: readOrigin(),
     layers: currentDocument.layers,
     elements: currentDocument.elements
   });
@@ -379,7 +389,7 @@ function getJogCoordinateFrame() {
   return machineFrame({
     widthMm: currentDocument.widthMm,
     heightMm: currentDocument.heightMm,
-    origin: { corner: originInput.value }
+    origin: readOrigin()
   });
 }
 
@@ -2152,7 +2162,7 @@ function savePresentationState() {
     values: {
       width: widthInput.value,
       height: heightInput.value,
-      origin: originInput.value,
+      origin: readOrigin(),
       text: textInput.value,
       fontFamily: normalizeFontFamily(fontFamilyInput.value),
       fontBold: byId("new-font-bold").checked,
@@ -2187,7 +2197,7 @@ function restorePresentationState() {
   nextId = saved.nextId;
   widthInput.value = saved.values.width;
   heightInput.value = saved.values.height;
-  setOriginCorner(saved.values.origin);
+  setOrigin(saved.values.origin);
   textInput.value = saved.values.text;
   fontFamilyInput.value = saved.values.fontFamily;
   byId("new-font-bold").checked = saved.values.fontBold;
@@ -2258,7 +2268,7 @@ function resetPresentationDemo() {
   toolbar.setTool("select");
   widthInput.value = String(currentDocument.widthMm);
   heightInput.value = String(currentDocument.heightMm);
-  setOriginCorner(currentDocument.origin.corner);
+  setOrigin(currentDocument.origin);
   syncInspector();
   renderPreview();
 }
@@ -2493,7 +2503,7 @@ async function importProjectFile(file) {
   selectedId = null;
   widthInput.value = imported.widthMm;
   heightInput.value = imported.heightMm;
-  setOriginCorner(imported.origin.corner);
+  setOrigin(imported.origin);
   history.reset(imported);
   history.markSaved(null);
   syncInspector();
@@ -3056,7 +3066,7 @@ function newDocument() {
   activeLayerId = currentDocument.layers[0].id;
   widthInput.value = "180";
   heightInput.value = "120";
-  setOriginCorner("top-left");
+  setOrigin({ corner: "top-left", flipX: false, flipY: false });
   applyPlacementControls(DEFAULT_PLACEMENT);
   selectedId = null;
   selectedIds = [];
@@ -3087,11 +3097,13 @@ for (const input of [widthInput, heightInput]) {
   input.addEventListener("input", () => renderDocumentFields());
   input.addEventListener("change", () => renderDocumentFields(true));
 }
-originInput.addEventListener("change", () => {
-  renderPreview();
-  commitHistory();
-  updateMachineControls();
-});
+for (const input of [originInput, flipXInput, flipYInput]) {
+  input.addEventListener("change", () => {
+    renderPreview();
+    commitHistory();
+    updateMachineControls();
+  });
+}
 
 // "set" shows the primary selection's value; "relative" starts each delta at 0.
 function syncQuickProperties() {
@@ -3440,7 +3452,7 @@ function restoreDocument(snapshot) {
   currentDocument = createDocument(snapshot);
   widthInput.value = currentDocument.widthMm;
   heightInput.value = currentDocument.heightMm;
-  setOriginCorner(currentDocument.origin.corner);
+  setOrigin(currentDocument.origin);
   if (!currentDocument.layers.some((layer) => layer.id === activeLayerId)) activeLayerId = currentDocument.layers[0].id;
   selectedIds = selectedIds.filter((id) => currentDocument.elements.some((element) => element.id === id));
   selectedId = selectedIds.at(-1) ?? null;

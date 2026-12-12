@@ -74,6 +74,8 @@ export default Object.freeze({
       jobSettings: "Job settings",
       jobSettingsDescription: "Execution, fill, and start-position options",
       origin: "Work origin (zero point)",
+      flipX: "Invert left/right",
+      flipY: "Invert up/down",
       topLeft: "Top left corner",
       topCenter: "Top center",
       topRight: "Top right corner",

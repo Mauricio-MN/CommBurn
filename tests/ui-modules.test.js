@@ -537,3 +537,20 @@ test("job reference worker announces readiness before answering requests", async
     delete globalThis.self;
   }
 });
+
+test("Posição e sentido lives only in the Machine GRBL panel", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const panelStart = html.indexOf('id="machine-jog-coordinates"');
+  const panelEnd = html.indexOf('id="machine-jog-panel"', panelStart);
+  const panel = html.slice(panelStart, panelEnd);
+  assert.ok(panelStart > 0 && panelEnd > panelStart, "machine-jog-coordinates must precede machine-jog-panel");
+  assert.ok(panel.includes('id="origin"') && panel.includes('id="flip-x"') && panel.includes('id="flip-y"'), "origin and axis flips must be in the machine panel");
+  assert.ok(panel.includes('id="start-mode"'), "start position select must be in the machine panel");
+  assert.equal(html.includes('data-ui-module="document-coordinates"'), false, "no duplicate sidebar coordinate panel");
+  assert.equal(html.match(/id="flip-x"/g).length, 1);
+  assert.equal(html.match(/data-origin-corner="top-left"/g).length, 1);
+  for (const catalog of [enCatalog, ptBrCatalog]) {
+    assert.equal(typeof catalog.ui.document.flipX, "string");
+    assert.equal(typeof catalog.ui.document.flipY, "string");
+  }
+});
