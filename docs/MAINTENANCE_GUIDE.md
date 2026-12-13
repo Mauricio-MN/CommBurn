@@ -31,7 +31,7 @@ Se código, teste e contrato divergirem, não altere o contrato para justificar 
 
 ## TypeScript gradual no núcleo
 
-`src/core/` e `src/machine/` estão migrando arquivo a arquivo de JavaScript com JSDoc para TypeScript, sem mudar caminhos: a fonte `src/core/foo.ts` compila para `src/core/foo.js`, no mesmo diretório, e o `.js` gerado continua versionado. Importadores (UI, CLI, servidor, testes), `build:www`, Electron, Android/Capacitor e plugins seguem apontando para os mesmos `.js`; nenhuma plataforma passa a exigir runtime novo.
+`src/core/` e `src/machine/` estão em TypeScript (18 de 18 arquivos convertidos no saneamento de 2026-12-13), sem mudar caminhos: a fonte `src/core/foo.ts` compila para `src/core/foo.js`, no mesmo diretório, e o `.js` gerado continua versionado. Importadores (UI, CLI, servidor, testes), `build:www`, Electron, Android/Capacitor e plugins seguem apontando para os mesmos `.js`; nenhuma plataforma passa a exigir runtime novo.
 
 Fluxo ao tocar um arquivo já convertido:
 
@@ -39,7 +39,7 @@ Fluxo ao tocar um arquivo já convertido:
 2. Rode `npm run build:core` (`tsc -p tsconfig.build.json`) para regenerar o `.js`.
 3. Commite `.ts` e `.js` gerado juntos, no mesmo commit.
 
-`npm run typecheck` cobre os `.ts` convertidos e os `.js` restantes de `src/core/` e `src/machine/` (estes últimos ainda com `// @ts-check` e JSDoc). O CI roda `build:core` e falha se o `.js` versionado divergir do que as fontes `.ts` geram, então esquecer o passo 2 ou editar o `.js` à mão quebra o CI, não a produção. Ao converter um arquivo novo: renomeie para `.ts`, remova o `// @ts-check`, transforme os `@typedef`/`@param`/`@returns` em tipos TypeScript, rode `build:core` e confira que o `.js` gerado só muda em formatação/comentários em relação ao anterior.
+`npm run typecheck` cobre as fontes `.ts` de `src/core/` e `src/machine/`; os `.js` gerados ao lado delas não são editados à mão nem entram nos pacotes www/Android/desktop como fonte. O CI roda `build:core` e falha se o `.js` versionado divergir do que as fontes `.ts` geram, então esquecer o passo 2 ou editar o `.js` à mão quebra o CI, não a produção. Ao converter um arquivo novo: renomeie para `.ts`, remova o `// @ts-check`, transforme os `@typedef`/`@param`/`@returns` em tipos TypeScript, rode `build:core` e confira que o `.js` gerado só muda em formatação/comentários em relação ao anterior.
 
 ## TABUs de compatibilidade
 
@@ -128,3 +128,28 @@ O formato exato de `extensions` e a superfície do adapter de máquina são deci
 - Plugins não são removidos nem enfraquecidos para resolver aviso de dependência. Isso inclui o host de plugins do desktop, plugins locais/confiáveis, o plugin proprietário de tema, os plugins Capacitor oficiais e o plugin local `file:plugins/capacitor-usb-serial`. Na dúvida entre atualizar e preservar plugin, preserva-se o plugin e registra-se a dívida.
 - Avisos de depreciação de transitivos são rastreados até a dependência direta que os traz. Override de transitivo só com justificativa registrada e verificação de empacotamento; nunca `npm audit fix --force`.
 - Auditoria de dependências (`npm audit`, `npm outdated`) é rodada a cada fase de manutenção e antes de release, com o resultado registrado, mesmo quando o registro não permite a consulta de auditoria no ambiente.
+
+
+## Fechamento do saneamento de 2026-12-13 e rotina leve
+
+Métricas contra a linha de base (commit `4377e3d`):
+
+| Métrica | Antes | Depois |
+|---|---:|---:|
+| `src/app.js` | 4.220 linhas | 932 linhas (−78%), composição/estado apenas |
+| Módulos em `src/ui/` | — | 46 arquivos, nenhum monolito novo |
+| Testes (`npm test`) | 315 | 433, de comportamento (sem afirmar string de HTML/fonte) |
+| Núcleo/máquina | JavaScript sem tipos | TypeScript 18/18, zero `any` explícito |
+| Checks | nenhum | `lint` (0 erros), `format:check`, `typecheck`, trava CI contra `.js` gerado divergente; CI em Node 24 |
+| Imagens do repo | `commburn.png` 2,0 MB + `commburn-icon.png` 1,1 MB | 795 KB; ícone órfão desversionado |
+| Dependências | Capacitor 8.6, clipper2-ts 2, Electron 45.2 | Capacitor 9.2, clipper2-ts 3.0.0, Electron 45.7, Playwright 1.66, opentype.js 2.0.2 |
+| Arquivos versionados | 172 | 239 (módulos, fontes `.ts` e testes novos) |
+
+Pendência registrada: `svg-pathdata` segue em 6.0.3. A 9.0.0 corrige a conversão de arcos rotacionados (a 6.x nem termina no ponto final do arco), ou seja, atualizar muda a geometria importada de SVGs com arco rotacionado — para melhor, mas é mudança de comportamento que pede decisão explícita e, idealmente, aviso em release. Também exige Node ≥ 24.14 no ambiente de desenvolvimento.
+
+Rotina leve, a cada release:
+
+1. `npm ci`, `npm test`, `npm run lint`, `npm run format:check`, `npm run typecheck` e `npm run build:www` verdes.
+2. `npm outdated` e `npm audit` registrados; patch/minor um por commit, major como proposta com caracterização antes/depois.
+3. Verificação manual do que o CI não cobre: `test:browser`, APK Android com os 3 plugins (filesystem, share, usb-serial) em aparelho, instalador Windows e MSIX.
+4. Nenhuma plataforma ou plugin é removido para fazer a rotina caber; o que não der para verificar vira registro, não silêncio.

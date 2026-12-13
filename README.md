@@ -20,7 +20,7 @@ Editor vetorial em desenvolvimento para preparar trabalhos a laser, com milímet
 - Abra `index.html` em um navegador moderno.
 - Execute `npm install` e `npm start`; acesse `http://127.0.0.1:4173` para habilitar a conexão serial experimental com controladores compatíveis com GRBL.
 - Execute `npm test` para rodar os testes do núcleo e da CLI.
-- Execute `npm run lint`, `npm run format:check` e `npm run typecheck` para as checagens de código (lint, formatação dos arquivos cobertos e tipos via JSDoc em `src/core/` e `src/machine/`).
+- Execute `npm run lint`, `npm run format:check` e `npm run typecheck` para as checagens de código (lint, formatação dos arquivos cobertos e tipos TypeScript em `src/core/` e `src/machine/` (fontes `.ts` ao lado do `.js` gerado e versionado; ao tocar um `.ts`, rode `npm run build:core`)).
 - Para testes de integração no navegador, instale o Chromium com `npx playwright install --only-shell chromium` e execute `npm run test:browser`.
 - Exporte um documento JSON para SVG com `node cli/commburn.mjs entrada.json saida.svg`.
 - Baixe os pacotes publicados em [Releases](https://github.com/Mauricio-MN/CommBurn/releases).
