@@ -152,6 +152,17 @@ test("simulated feed follows the acceleration, cruise and braking profile", () =
   assert.equal(speedAlongBlock(block, profile.duration), 0);
 });
 
+test("simulator accepts a baud-rate update like every other transport", async () => {
+  const port = new SimulatedSerialPort();
+  try {
+    const error = await new Promise((resolve) => port.update({ baudRate: 115200 }, resolve));
+    assert.equal(error, null);
+    assert.equal(port.isOpen, true);
+  } finally {
+    port.close(() => {});
+  }
+});
+
 test("simulator status sends instantaneous feed and zero on hold", async () => {
   const port = new SimulatedSerialPort();
   const now = performance.now() / 1000;

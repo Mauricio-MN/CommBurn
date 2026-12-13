@@ -160,6 +160,13 @@ export class SimulatedSerialPort extends EventEmitter {
     callback(null);
   }
 
+  // The transport contract requires update() (baud-rate change on real
+  // hardware); a simulated port has no baud rate to change, so it succeeds
+  // without doing anything instead of being the one transport that lacks it.
+  update(_options, callback) {
+    callback(null);
+  }
+
   close(callback) {
     this.isOpen = false;
     clearTimeout(this.timer);
