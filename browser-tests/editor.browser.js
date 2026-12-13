@@ -920,7 +920,7 @@ test("job markers and selection grips keep their screen size while zooming", { t
   await originMarker.waitFor({ state: "attached" });
   await page.locator('#objects [data-id="frame"]').click();
   await page.locator('#action-toolbar [data-tool="transform"]').click();
-  const grip = page.locator('#size-handles [data-size-handle="se"]');
+  const grip = page.locator('#size-handles .size-grip-hit[data-size-handle="se"]');
   await grip.waitFor({ state: "attached" });
   const markerBefore = await startMarker.boundingBox();
   const endBefore = await endMarker.boundingBox();
@@ -1055,7 +1055,7 @@ test("desktop transform combines move, resize and rotate while mobile keeps sepa
   await page.mouse.move(initialMovePoint.x + 24, initialMovePoint.y + 12, { steps: 3 });
   await page.mouse.up();
   await page.waitForFunction(() => /translate\(/.test(document.querySelector('#objects [data-id="box"]')?.getAttribute("transform") ?? ""));
-  assert.equal(await page.locator("#size-handles [data-size-handle]").count(), 8);
+  assert.equal(await page.locator("#size-handles .size-grip-hit[data-size-handle]").count(), 8);
   const moveGeometry = await page.evaluate(() => {
     const rect = (node) => {
       const { x, y, width, height } = node.getBoundingClientRect();
@@ -1109,7 +1109,7 @@ test("desktop transform combines move, resize and rotate while mobile keeps sepa
   await page.waitForFunction(() => /rotate\(/.test(document.querySelector('#objects [data-id="box"]')?.getAttribute("transform") ?? ""));
   assert.match(await page.locator("#size-handles").getAttribute("transform"), /rotate\(/);
 
-  const corner = page.locator('#size-handles [data-size-handle="se"]');
+  const corner = page.locator('#size-handles .size-grip-hit[data-size-handle="se"]');
   const beforeResize = await corner.boundingBox();
   const rotatedObject = await object.boundingBox();
   assert.ok(beforeResize && rotatedObject);
@@ -1266,7 +1266,7 @@ test("transform refreshes moved geometry before resizing", { timeout: 30_000 }, 
   await page.mouse.up();
   await page.waitForFunction(() => /translate\(/.test(document.querySelector('#objects [data-id="box"]')?.getAttribute("transform") ?? ""));
 
-  const handleBox = await page.locator('#size-handles [data-size-handle="se"]').boundingBox();
+  const handleBox = await page.locator('#size-handles .size-grip-hit[data-size-handle="se"]').boundingBox();
   const scale = await page.locator("#artboard").evaluate((artboard) => artboard.getScreenCTM().a);
   assert.ok(handleBox && scale > 0);
   const resizeStart = { x: handleBox.x + handleBox.width / 2, y: handleBox.y + handleBox.height / 2 };
