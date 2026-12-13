@@ -4,12 +4,10 @@ import {
   machineFrame,
   planGrblJob,
   planToDocumentSpace,
-  renderSvg,
   unlockedElementIds
 } from "./core/document.js";
 import { pathAspectRatio, restoreProportionPatch } from "./core/aspect.js";
 import { createI18n } from "./core/i18n.js";
-import { importTracedImageSvg } from "./core/image-trace.js";
 
 import { ImageEditor as RasterImageEditor } from "../node_modules/@jodit/image-editor/dist/jodit-image-editor.js";
 import { CanvasController } from "./ui/canvas-controller.js";
@@ -36,8 +34,7 @@ import {
 } from "./ui/field-validation.js";
 import enCatalog from "./locales/en.js";
 import ptBrCatalog from "./locales/pt-BR.js";
-import { canMoveElementsToLayer, vectorTargetLayers } from "./core/image-layers.js";
-import { validateSvgSource } from "./core/svg-import.js";
+import { canMoveElementsToLayer } from "./core/image-layers.js";
 
 import {
   createMachinePlayback,
@@ -57,6 +54,7 @@ import { createPreview } from "./ui/preview.js";
 import { createDocumentIo } from "./ui/document-io.js";
 import { createPresentationController } from "./ui/presentation-controller.js";
 import { createImageEditor } from "./ui/image-editor.js";
+import { createImageVectorizer } from "./ui/image-vectorizer.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -1445,346 +1443,38 @@ async function exportGcode() {
   showNotice("G-code GRBL exportado. Confira a origem e os limites da máquina antes de executar.");
 }
 
-function imageConversionOptions(element) {
-  const readNumber = (id, label) => {
-    return numberFrom(byId(id), label);
-  };
-  return {
-    xMm: element.xMm,
-    yMm: element.yMm,
-    widthMm: element.widthMm,
-    heightMm: element.heightMm,
-    idPrefix: `vector-${crypto.randomUUID()}`,
-    traceOptions: {
-      numberofcolors: readNumber("image-vector-colors", "Quantidade de cores"),
-      pathomit: readNumber("image-vector-pathomit", "Remoção de detalhes"),
-      ltres: readNumber("image-vector-line-tolerance", "Suavização de linhas"),
-      qtres: readNumber("image-vector-curve-tolerance", "Ajuste de curvas"),
-      colorsampling: 2,
-      colorquantcycles: 3,
-      layering: 0,
-      rightangleenhance: true,
-      scale: 1,
-      roundcoords: 1,
-      viewbox: true
-    }
-  };
-}
-
-function imageVectorStyleOptions() {
-  const strokeColorMode = byId("image-vector-border-mode").value;
-  const strokeInput = byId("image-vector-border-width");
-  const strokeWidthMm = strokeColorMode === "none" ? 0 : numberFrom(strokeInput, "Espessura da borda");
-  return { fillColorMode: "layer", strokeColorMode, strokeWidthMm };
-}
-
-function syncImageVectorStyleControls() {
-  byId("image-vector-border-width").disabled = byId("image-vector-border-mode").value === "none";
-}
-
-function cancelImageTracePreview() {
-  imageTraceCancellation?.();
-}
-
-function traceImageData(imageData, width, height, options) {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL("./ui/image-trace-worker.js", import.meta.url));
-    let settled = false;
-    const finish = (error, svg) => {
-      if (settled) return;
-      settled = true;
-      worker.terminate();
-      if (imageTraceCancellation === cancel) imageTraceCancellation = null;
-      if (error) reject(error);
-      else resolve(svg);
-    };
-    const cancel = () => finish(new Error("A prévia de vetorização foi cancelada."));
-    imageTraceCancellation = cancel;
-    worker.addEventListener("message", ({ data }) => {
-      if (data.error) finish(new Error(data.error));
-      else if (typeof data.svg !== "string") finish(new Error("O vetorizador não retornou um SVG."));
-      else finish(null, data.svg);
-    }, { once: true });
-    worker.addEventListener("error", (event) => {
-      event.preventDefault();
-      finish(new Error(event.message || "Falha ao executar o vetorizador local."));
-    }, { once: true });
-    try {
-      const pixels = imageData.data.slice();
-      worker.postMessage({ pixels: pixels.buffer, width, height, options }, [pixels.buffer]);
-    } catch (error) {
-      finish(error);
-    }
-  });
-}
-
-async function vectorizeImageElement(element) {
-  let drawable;
-  let drawableWidth;
-  let drawableHeight;
-  let releaseDrawable = () => {};
-  if (element.type === "image") {
-    const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(element.imageDataUri);
-    if (!match) throw new TypeError("A imagem incorporada tem um formato inválido.");
-    const binary = atob(match[2]);
-    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-    drawable = await createImageBitmap(new Blob([bytes], { type: `image/${match[1]}` }));
-    drawableWidth = drawable.width;
-    drawableHeight = drawable.height;
-    releaseDrawable = () => drawable.close();
-  } else {
-    throw new TypeError("Selecione uma imagem raster para converter em vetores.");
-  }
-  if (drawableWidth * drawableHeight > 20_000_000) {
-    releaseDrawable();
-    throw new RangeError("O objeto visual excede o limite de 20 milhões de pixels para conversão.");
-  }
-  const options = imageConversionOptions(element);
-  const maximumSamples = 2_000_000;
-  const sampleScale = Math.min(1, Math.sqrt(maximumSamples / (drawableWidth * drawableHeight)));
-  const pixelWidth = Math.max(1, Math.min(drawableWidth, maximumSamples, Math.floor(drawableWidth * sampleScale)));
-  const pixelHeight = Math.max(1, Math.min(
-    drawableHeight,
-    Math.floor(drawableHeight * sampleScale),
-    Math.floor(maximumSamples / pixelWidth)
-  ));
-  const canvas = document.createElement("canvas");
-  canvas.width = pixelWidth;
-  canvas.height = pixelHeight;
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) {
-    releaseDrawable();
-    throw new Error("O navegador não disponibilizou o canvas necessário para processar a imagem.");
-  }
-  try {
-    context.imageSmoothingQuality = "high";
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, pixelWidth, pixelHeight);
-    context.drawImage(drawable, 0, 0, pixelWidth, pixelHeight);
-  } finally {
-    releaseDrawable();
-  }
-  const pixels = context.getImageData(0, 0, pixelWidth, pixelHeight);
-  const traceSvg = await traceImageData(pixels, pixelWidth, pixelHeight, options.traceOptions);
-  if (!globalThis.svgson?.parseSync) {
-    throw new Error("O parser SVG local não foi carregado para converter as regiões.");
-  }
-  const tree = globalThis.svgson.parseSync(validateSvgSource(traceSvg));
-  const sourceLayer = currentDocument.layers.find((layer) => layer.id === element.layerId);
-  const imported = importTracedImageSvg(tree, {
-    xMm: options.xMm,
-    yMm: options.yMm,
-    widthMm: element.widthMm,
-    heightMm: element.heightMm,
-    sourceLayer,
-    idPrefix: `vector-${crypto.randomUUID()}`
-  });
-  return {
-    elements: imported.elements,
-    preview: { width: pixelWidth, height: pixelHeight },
-    stats: { ...imported.stats, pixelWidth, pixelHeight }
-  };
-}
-
-async function drawTracePreview(preview) {
-  const canvas = byId("image-vector-preview");
-  canvas.width = preview.width;
-  canvas.height = preview.height;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("O navegador não disponibilizou o canvas de prévia.");
-  const previewUrl = URL.createObjectURL(new Blob([preview.svg], { type: "image/svg+xml" }));
-  try {
-    const image = new Image();
-    image.src = previewUrl;
-    await image.decode();
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, preview.width, preview.height);
-    context.drawImage(image, 0, 0, preview.width, preview.height);
-  } finally {
-    URL.revokeObjectURL(previewUrl);
-  }
-}
-
-async function drawVectorPreview(
-  result,
-  source,
-  selectedColors = new Set(result.elements.map((element) => element.color)),
-  styles = { fillColorMode: "image", strokeColorMode: "none", strokeWidthMm: 0 }
-) {
-  const sourceLayer = currentDocument.layers.find((layer) => layer.id === source.layerId);
-  const previewDocument = createDocument({
-    widthMm: source.widthMm,
-    heightMm: source.heightMm,
-    layers: [sourceLayer],
-    elements: result.elements.filter((element) => selectedColors.has(element.color)).map((element) => ({
-      ...element,
-      ...styles,
-      xMm: element.xMm - source.xMm,
-      yMm: element.yMm - source.yMm
-    }))
-  });
-  const parsedSvg = new DOMParser().parseFromString(renderSvg(previewDocument), "image/svg+xml");
-  if (parsedSvg.querySelector("parsererror")) throw new Error("Não foi possível renderizar os vetores da prévia.");
-  const svg = parsedSvg.documentElement;
-  svg.setAttribute("width", `${result.preview.width}px`);
-  svg.setAttribute("height", `${result.preview.height}px`);
-  svg.setAttribute("viewBox", `0 0 ${source.widthMm} ${source.heightMm}`);
-  svg.setAttribute("preserveAspectRatio", "none");
-  await drawTracePreview({
-    svg: new XMLSerializer().serializeToString(svg),
-    width: result.preview.width,
-    height: result.preview.height
-  });
-}
-
-function updateImageVectorStyleControls() {
-  try {
-    syncImageVectorStyleControls();
-    if (imageVectorResult) updateImageVectorStats(imageVectorResult);
-    imageVectorStyleOptions();
-  } catch (error) {
-    byId("image-vector-stats").textContent = error instanceof FieldValidationError
-      ? ""
-      : i18n.t("ui.dialogs.vectorInvalidConfiguration", { error: formatError(error) });
-    byId("apply-image-vector").disabled = true;
-  }
-}
-
-function updateImageVectorStats(result) {
-  const selectedElements = result.elements.filter((element) => imageVectorColors.has(element.color));
-  const selectedColors = new Set(selectedElements.map((element) => element.color));
-  byId("image-vector-stats").textContent = i18n.t("ui.dialogs.vectorStats", {
-    regions: selectedElements.length,
-    colors: selectedColors.size,
-    width: result.stats.pixelWidth,
-    height: result.stats.pixelHeight
-  });
-  byId("apply-image-vector").disabled = selectedElements.length === 0;
-}
-
-function showImageVectorColors(result, source) {
-  const colorCounts = new Map();
-  for (const element of result.elements) colorCounts.set(element.color, (colorCounts.get(element.color) ?? 0) + 1);
-  imageVectorColors = new Set(colorCounts.keys());
-  const options = byId("image-vector-color-options");
-  options.replaceChildren(...Array.from(colorCounts, ([color, count]) => {
-    const label = document.createElement("label");
-    label.className = "image-vector-color-option";
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.checked = true;
-    checkbox.setAttribute("aria-label", i18n.t("ui.dialogs.vectorColorOption", { color, count }));
-    const swatch = document.createElement("span");
-    swatch.className = "image-vector-color-swatch";
-    swatch.style.setProperty("--swatch-color", color);
-    const caption = document.createElement("span");
-    caption.textContent = `${color} · ${count}`;
-    checkbox.addEventListener("change", () => {
-      if (checkbox.checked) imageVectorColors.add(color);
-      else imageVectorColors.delete(color);
-      updateImageVectorStats(result);
-      void drawVectorPreview(result, source, imageVectorColors).catch((error) => {
-        byId("image-vector-stats").textContent = i18n.t("ui.dialogs.vectorPreviewUnavailable", { error: formatError(error) });
-        byId("apply-image-vector").disabled = true;
-      });
-    });
-    label.append(checkbox, swatch, caption);
-    return label;
-  }));
-  updateImageVectorStats(result);
-}
-
-async function updateImageVectorPreview() {
-  const sequence = ++imageVectorPreviewSequence;
-  cancelImageTracePreview();
-  imageVectorResult = null;
-  byId("apply-image-vector").disabled = true;
-  byId("image-vector-color-options").replaceChildren();
-  byId("image-vector-stats").textContent = i18n.t("ui.dialogs.preparingVectorPreview");
-  const source = currentDocument.elements.find((element) => element.id === imageVectorSourceId);
-  if (!source || source.type !== "image") return;
-  try {
-    const result = await vectorizeImageElement(source);
-    if (sequence !== imageVectorPreviewSequence) return;
-    imageVectorResult = result;
-    showImageVectorColors(result, source);
-    await drawVectorPreview(result, source, imageVectorColors);
-    if (sequence !== imageVectorPreviewSequence) return;
-  } catch (error) {
-    if (sequence !== imageVectorPreviewSequence) return;
-    byId("image-vector-stats").textContent = error instanceof FieldValidationError
-      ? ""
-      : i18n.t("ui.dialogs.vectorConversionUnavailable", { error: formatError(error) });
-  }
-}
-
-function syncImageVectorTargetOptions(sourceId) {
-  const select = byId("image-vector-target");
-  select.replaceChildren(new Option(i18n.t("ui.dialogs.newLayer"), "new"),
-    ...vectorTargetLayers(currentDocument.layers, currentDocument.elements, sourceId).map((layer) => new Option(layer.name, layer.id)));
-  select.value = "new";
-}
-
-function openImageVectorizer() {
-  try {
-    const source = currentDocument.elements.find((element) => element.id === selectedId);
-    if (!source || source.type !== "image") {
-      throw new Error("Selecione uma imagem raster para converter em vetores.");
-    }
-    const layer = currentDocument.layers.find((candidate) => candidate.id === source.layerId);
-    if (!layer || layer.locked) throw new Error("Desbloqueie a camada da imagem antes de convertê-la.");
-    if ((source.rotationDeg !== 0 || source.skewXDeg !== 0 || source.skewYDeg !== 0)
-      && !window.confirm(i18n.t("ui.dialogs.vectorizeResetTransform"))) return;
-    imageVectorSourceId = source.id;
-    syncImageVectorTargetOptions(source.id);
-    syncImageVectorStyleControls();
-    byId("image-vector-dialog").showModal();
-    void updateImageVectorPreview();
-  } catch (error) {
-    showNotice(error);
-  }
-}
-
-function applyImageVectorization() {
-  try {
-    const source = currentDocument.elements.find((element) => element.id === imageVectorSourceId);
-    if (!source || source.type !== "image" || !imageVectorResult) {
-      throw new Error("Gere uma prévia vetorial válida para uma imagem raster antes de aplicar.");
-    }
-    const targetValue = byId("image-vector-target").value;
-    const newLayer = targetValue === "new" ? createLayerRecord() : null;
-    const targetLayerId = newLayer?.id ?? targetValue;
-    if (!newLayer && !vectorTargetLayers(currentDocument.layers, currentDocument.elements, source.id).some((layer) => layer.id === targetLayerId)) {
-      throw new Error(i18n.t("ui.dialogs.targetLayerUnavailable"));
-    }
-    const styles = imageVectorStyleOptions();
-    const convertedElements = imageVectorResult.elements
-      .filter((element) => imageVectorColors.has(element.color))
-      .map((element) => ({ ...element, ...styles, layerId: targetLayerId }));
-    if (!convertedElements.length) throw new Error("Selecione ao menos uma cor para converter.");
-    const convertedIds = convertedElements.map((element) => element.id);
-    const snapshot = readDocument();
-    currentDocument = createDocument({
-      ...snapshot,
-      layers: newLayer ? [...currentDocument.layers, newLayer] : currentDocument.layers,
-      elements: [
-        ...currentDocument.elements.filter((element) => element.id !== source.id),
-        ...convertedElements
-      ]
-    });
-    selectedIds = convertedIds.length ? [convertedIds.at(-1)] : [];
-    selectedId = convertedIds.at(-1) ?? null;
-    activeLayerId = targetLayerId;
-    syncInspector();
-    renderPreview();
-    commitHistory();
-    byId("image-vector-dialog").close();
-    showNotice(`${convertedIds.length} região(ões) vetorial(is) sólida(s) criada(s) em ${new Set(convertedElements.map((element) => element.color)).size} cor(es).`);
-  } catch (error) {
-    showNotice(error);
-  }
-}
-
+const imageVectorizer = createImageVectorizer({
+  get FieldValidationError() { return FieldValidationError; },
+  get activeLayerId() { return activeLayerId; },
+  set activeLayerId(value) { activeLayerId = value; },
+  get byId() { return byId; },
+  commitHistory,
+  createLayerRecord,
+  get currentDocument() { return currentDocument; },
+  set currentDocument(value) { currentDocument = value; },
+  get formatError() { return formatError; },
+  get i18n() { return i18n; },
+  get imageTraceCancellation() { return imageTraceCancellation; },
+  set imageTraceCancellation(value) { imageTraceCancellation = value; },
+  get imageVectorColors() { return imageVectorColors; },
+  set imageVectorColors(value) { imageVectorColors = value; },
+  get imageVectorPreviewSequence() { return imageVectorPreviewSequence; },
+  set imageVectorPreviewSequence(value) { imageVectorPreviewSequence = value; },
+  get imageVectorResult() { return imageVectorResult; },
+  set imageVectorResult(value) { imageVectorResult = value; },
+  get imageVectorSourceId() { return imageVectorSourceId; },
+  set imageVectorSourceId(value) { imageVectorSourceId = value; },
+  get numberFrom() { return numberFrom; },
+  readDocument,
+  get renderPreview() { return renderPreview; },
+  get selectedId() { return selectedId; },
+  set selectedId(value) { selectedId = value; },
+  get selectedIds() { return selectedIds; },
+  set selectedIds(value) { selectedIds = value; },
+  get showNotice() { return showNotice; },
+  get syncInspector() { return syncInspector; }
+});
+const { cancelImageTracePreview, updateImageVectorStyleControls, updateImageVectorPreview, openImageVectorizer, applyImageVectorization } = imageVectorizer;
 function openPathEditor() {
   const selected = currentDocument.elements.find((element) => element.id === selectedId);
   if (!selected || selected.type !== "path") {
