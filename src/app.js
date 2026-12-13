@@ -36,7 +36,7 @@ import {
 } from "./ui/field-validation.js";
 import enCatalog from "./locales/en.js";
 import ptBrCatalog from "./locales/pt-BR.js";
-import { canMoveElementsToLayer, layerAcceptsKind, vectorTargetLayers } from "./core/image-layers.js";
+import { canMoveElementsToLayer, vectorTargetLayers } from "./core/image-layers.js";
 import { validateSvgSource } from "./core/svg-import.js";
 
 import {
@@ -56,6 +56,7 @@ import { createSelectionInspector } from "./ui/selection-inspector.js";
 import { createPreview } from "./ui/preview.js";
 import { createDocumentIo } from "./ui/document-io.js";
 import { createPresentationController } from "./ui/presentation-controller.js";
+import { createImageEditor } from "./ui/image-editor.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -74,63 +75,35 @@ window.addEventListener("pageshow", () => {
   document.body.scrollTop = 0;
 }, { once: true });
 const SIMULATOR_MAX_SPINDLE_SPEED = 1000;
-const IMAGE_EDITOR_PT_BR = {
-  id: "pt-BR",
-  name: "Português (Brasil)",
-  messages: {
-    Save: "Salvar",
-    "Save as": "Salvar como",
-    "Failed to load the image": "Não foi possível carregar a imagem",
-    Colour: "Cor",
-    Font: "Fonte",
-    "Add text": "Adicionar texto",
-    Focus: "Foco",
-    Radial: "Radial",
-    Linear: "Linear",
-    Intensity: "Intensidade",
-    Radius: "Raio",
-    "Zoom out": "Reduzir zoom",
-    "Zoom in": "Aumentar zoom",
-    Reset: "Redefinir",
-    Undo: "Desfazer",
-    Redo: "Refazer",
-    Adjust: "Ajustar",
-    Finetune: "Ajuste fino",
-    Filters: "Filtros",
-    Watermark: "Marca d'água",
-    Annotate: "Anotar",
-    Resize: "Redimensionar",
-    Crop: "Recortar",
-    Rotate: "Girar",
-    "Flip X": "Inverter X",
-    "Flip Y": "Inverter Y",
-    Brightness: "Brilho",
-    Contrast: "Contraste",
-    Saturation: "Saturação",
-    Blur: "Desfoque",
-    Warmth: "Temperatura",
-    Original: "Original",
-    Invert: "Inverter cores",
-    "Black & White": "Preto e branco",
-    Sepia: "Sépia",
-    Solarize: "Solarizar",
-    Width: "Largura",
-    Height: "Altura",
-    px: "px",
-    "Aspect ratio locked": "Proporção bloqueada",
-    "Aspect ratio unlocked": "Proporção livre",
-    "Reset size": "Redefinir tamanho",
-    Size: "Tamanho",
-    Left: "Esquerda",
-    Center: "Centro",
-    Right: "Direita",
-    Delete: "Excluir",
-    Text: "Texto",
-    "Watermark text": "Texto da marca d'água",
-    "Add watermark": "Adicionar marca d'água",
-    "Reset all changes? You can still undo afterwards.": "Redefinir todas as alterações? Ainda será possível desfazer depois."
-  }
-};
+const imageEditorModule = createImageEditor({
+  get RasterImageEditor() { return RasterImageEditor; },
+  get activeLayerId() { return activeLayerId; },
+  set activeLayerId(value) { activeLayerId = value; },
+  addLayer,
+  get blobToDataUri() { return blobToDataUri; },
+  get byId() { return byId; },
+  commitHistory,
+  get currentDocument() { return currentDocument; },
+  set currentDocument(value) { currentDocument = value; },
+  get i18n() { return i18n; },
+  get imageBlobFromDataUri() { return imageBlobFromDataUri; },
+  get nextId() { return nextId; },
+  set nextId(value) { nextId = value; },
+  get numberFrom() { return numberFrom; },
+  get pendingImageEdit() { return pendingImageEdit; },
+  set pendingImageEdit(value) { pendingImageEdit = value; },
+  get rasterImageEditor() { return rasterImageEditor; },
+  set rasterImageEditor(value) { rasterImageEditor = value; },
+  readDocument,
+  get renderPreview() { return renderPreview; },
+  get selectedId() { return selectedId; },
+  set selectedId(value) { selectedId = value; },
+  get selectedIds() { return selectedIds; },
+  set selectedIds(value) { selectedIds = value; },
+  get showNotice() { return showNotice; },
+  get syncInspector() { return syncInspector; }
+});
+const { openImageEditor, applyImageEdit } = imageEditorModule;
 const documentControls = createDocumentControls({
   get byId() { return byId; },
   get i18n() { return i18n; }
@@ -1470,166 +1443,6 @@ async function exportGcode() {
   const plan = createMachinePlan();
   downloadFile(plan.gcode, "commburn-trabalho.gcode", "text/plain;charset=utf-8");
   showNotice("G-code GRBL exportado. Confira a origem e os limites da máquina antes de executar.");
-}
-
-function layerAcceptsImages(layer) {
-  return layerAcceptsKind(currentDocument.elements, layer.id, "raster");
-}
-
-function askNewLayerForImage() {
-  const dialog = byId("image-layer-dialog");
-  return new Promise((resolve) => {
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "new-layer"), { once: true });
-    dialog.showModal();
-  });
-}
-
-async function openImageEditor(file = null) {
-  let target;
-  let sourceBlob;
-  let layerId;
-  if (file) {
-    if (file.size === 0 || file.size > 25 * 1024 * 1024) {
-      throw new RangeError("A imagem deve ter entre 1 byte e 25 MB.");
-    }
-    const extension = file.name.toLowerCase().split(".").at(-1);
-    const mimeByExtension = {
-      png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", jfif: "image/jpeg", jpe: "image/jpeg",
-      gif: "image/gif", webp: "image/webp", bmp: "image/bmp", avif: "image/avif",
-      tif: "image/tiff", tiff: "image/tiff"
-    };
-    // JFIF é JPEG: alguns navegadores/SO reportam .jfif como image/pjpeg, vazio ou octet-stream.
-    const isJpegAlias = extension === "jfif" || extension === "jpe" || file.type === "image/pjpeg";
-    if (!isJpegAlias && ((file.type && !file.type.startsWith("image/")) || (!file.type && !mimeByExtension[extension]))) {
-      throw new TypeError("Escolha um arquivo de imagem compatível com o navegador.");
-    }
-    let layer = currentDocument.layers.find((candidate) => candidate.id === activeLayerId);
-    if (!layer || layer.locked) throw new Error("Selecione uma camada desbloqueada para importar objetos.");
-    if (!layerAcceptsImages(layer)) {
-      if (!await askNewLayerForImage()) throw new Error(i18n.t("ui.dialogs.imageLayerRejected"));
-      addLayer();
-      layer = currentDocument.layers.find((candidate) => candidate.id === activeLayerId);
-    }
-    layerId = layer.id;
-    target = { mode: "import", layerId };
-    sourceBlob = file.type && !isJpegAlias ? file : new Blob([file], { type: isJpegAlias ? "image/jpeg" : mimeByExtension[extension] });
-  } else {
-    const source = currentDocument.elements.find((element) => element.id === selectedId);
-    if (!source || source.type !== "image") throw new Error("Selecione uma imagem raster para editar.");
-    const layer = currentDocument.layers.find((candidate) => candidate.id === source.layerId);
-    if (!layer || layer.locked) throw new Error("Desbloqueie a camada da imagem antes de editá-la.");
-    target = { mode: "edit", elementId: source.id, layerId: source.layerId };
-    sourceBlob = imageBlobFromDataUri(source.imageDataUri);
-  }
-
-  pendingImageEdit = target;
-  byId("apply-image-edit").disabled = true;
-  byId("image-editor-status").textContent = "Carregando imagem no editor…";
-  byId("image-edit-dialog").showModal();
-  try {
-    rasterImageEditor = new RasterImageEditor({
-      container: byId("image-editor-container"),
-      locale: IMAGE_EDITOR_PT_BR.id,
-      locales: [IMAGE_EDITOR_PT_BR],
-      maxSourcePixels: 20_000_000,
-      previewMaxSize: 1600
-    });
-    await rasterImageEditor.fromBlob(sourceBlob);
-    const dimensions = rasterImageEditor.state.source;
-    if (!dimensions || !dimensions.width || !dimensions.height) {
-      throw new RangeError("O editor não encontrou dimensões válidas para a imagem.");
-    }
-    if (dimensions.width * dimensions.height > 20_000_000) {
-      throw new RangeError("A imagem excede o limite de 20 milhões de pixels.");
-    }
-
-    const existing = target.mode === "edit"
-      ? currentDocument.elements.find((element) => element.id === target.elementId)
-      : null;
-    if (existing) {
-      byId("image-import-width").value = existing.widthMm;
-      byId("image-import-height").value = existing.heightMm;
-    } else {
-      const mmPerPixel = 25.4 / 96;
-      const fit = Math.min(1,
-        currentDocument.widthMm / (dimensions.width * mmPerPixel),
-        currentDocument.heightMm / (dimensions.height * mmPerPixel));
-      byId("image-import-width").value = Math.max(0.1, Number((dimensions.width * mmPerPixel * fit).toFixed(2)));
-      byId("image-import-height").value = Math.max(0.1, Number((dimensions.height * mmPerPixel * fit).toFixed(2)));
-    }
-    byId("image-editor-status").textContent =
-      `${dimensions.width} × ${dimensions.height} px · ajuste o tamanho final do objeto em milímetros.`;
-    byId("apply-image-edit").disabled = false;
-  } catch (error) {
-    byId("image-edit-dialog").close();
-    throw error;
-  }
-}
-
-async function applyImageEdit() {
-  if (!rasterImageEditor || !pendingImageEdit) throw new Error("Abra uma imagem no editor antes de aplicar.");
-  const widthInputMm = byId("image-import-width");
-  const heightInputMm = byId("image-import-height");
-  const widthMm = numberFrom(widthInputMm, "Largura", Number.MIN_VALUE);
-  const heightMm = numberFrom(heightInputMm, "Altura", Number.MIN_VALUE);
-  byId("apply-image-edit").disabled = true;
-  try {
-    const imageBlob = await rasterImageEditor.toBlob({ type: "image/png" });
-    if (imageBlob.size > 25 * 1024 * 1024) {
-      throw new RangeError("A imagem editada excede 25 MB; reduza suas dimensões no editor.");
-    }
-    const bitmap = await createImageBitmap(imageBlob);
-    const pixelWidth = bitmap.width;
-    const pixelHeight = bitmap.height;
-    bitmap.close();
-    if (!pixelWidth || !pixelHeight || pixelWidth * pixelHeight > 20_000_000) {
-      throw new RangeError("A imagem editada precisa ter dimensões válidas e no máximo 20 milhões de pixels.");
-    }
-    const imageDataUri = await blobToDataUri(imageBlob);
-    const layer = currentDocument.layers.find((candidate) => candidate.id === pendingImageEdit.layerId);
-    if (!layer || layer.locked) throw new Error("Desbloqueie a camada de destino antes de aplicar a imagem.");
-    if (pendingImageEdit.mode === "edit") {
-      const source = currentDocument.elements.find((element) => element.id === pendingImageEdit.elementId);
-      if (!source || source.type !== "image") throw new Error("A imagem selecionada não está mais no documento.");
-      currentDocument = createDocument({
-        ...readDocument(),
-        elements: currentDocument.elements.map((element) => element.id === source.id
-          ? { ...element, imageDataUri, widthMm, heightMm }
-          : element)
-      });
-      selectedIds = [source.id];
-      selectedId = source.id;
-    } else {
-      const element = {
-        id: `image-${nextId++}`,
-        type: "image",
-        xMm: 0,
-        yMm: 0,
-        widthMm,
-        heightMm,
-        imageDataUri,
-        preserveAspectRatio: "none",
-        rotationDeg: 0,
-        skewXDeg: 0,
-        skewYDeg: 0,
-        layerId: layer.id
-      };
-      currentDocument = createDocument({ ...readDocument(), elements: [...currentDocument.elements, element] });
-      selectedIds = [element.id];
-      selectedId = element.id;
-    }
-    const editMode = pendingImageEdit.mode;
-    activeLayerId = layer.id;
-    syncInspector();
-    renderPreview();
-    commitHistory();
-    byId("image-edit-dialog").close();
-    showNotice(editMode === "edit"
-      ? "Imagem editada e atualizada no documento."
-      : "Imagem editada, incorporada e dimensionada em milímetros.");
-  } finally {
-    if (rasterImageEditor) byId("apply-image-edit").disabled = false;
-  }
 }
 
 function imageConversionOptions(element) {
