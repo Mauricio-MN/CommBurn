@@ -14,10 +14,10 @@ import { CanvasController } from "./ui/canvas-controller.js";
 import { attachStagePan } from "./ui/stage-pan.js";
 
 import { DocumentHistory } from "./ui/history.js";
-import { installShortcuts, SHORTCUTS } from "./ui/shortcuts.js";
+import { installShortcuts } from "./ui/shortcuts.js";
 import { connectToolbar, TOOLS } from "./ui/toolbar.js";
 import { installTooltips } from "./ui/tooltips.js";
-import { LayersPanel } from "./ui/layers-panel.js";
+
 import { PathEditor } from "./ui/path-editor.js";
 
 import { loadDesktopPlugins } from "./ui/plugins.js";
@@ -56,6 +56,7 @@ import { createImageVectorizer } from "./ui/image-vectorizer.js";
 import { createInspectorFields } from "./ui/inspector-fields.js";
 import { createSelectionOps } from "./ui/selection-ops.js";
 import { createDocumentTabs } from "./ui/document-tabs.js";
+import { createLayersController } from "./ui/layers-controller.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -1588,120 +1589,29 @@ const documentTabsModule = createDocumentTabs({
   get widthInput() { return widthInput; }
 });
 const { restoreDocument, DEFAULT_PLACEMENT, applyPlacementControls, addDocumentTab, renderDocumentTabs } = documentTabsModule;
-function showShortcuts() {
-  const list = byId("shortcuts-list");
-  list.replaceChildren(...SHORTCUTS.map(({ keys, translationKey, toolId }) => {
-    const row = document.createElement("tr");
-    const keyCell = document.createElement("td");
-    const descriptionCell = document.createElement("td");
-    keyCell.textContent = keys;
-    const tool = TOOLS.find((candidate) => candidate.id === toolId);
-    descriptionCell.textContent = i18n.t(translationKey, { tool: tool ? i18n.t(tool.labelKey) : "" });
-    row.append(keyCell, descriptionCell);
-    return row;
-  }));
-  byId("shortcuts-dialog").showModal();
-}
-
-function createLayerRecord() {
-  const layerIndex = currentDocument.layers.length + 1;
-  const layer = {
-    id: `layer-${crypto.randomUUID()}`,
-    name: i18n.t("ui.layers.defaultName", { index: layerIndex }),
-    operation: "engrave",
-    feedMmPerMinute: 300,
-    powerPercent: 10,
-    passes: 1,
-    fillSpacingMm: 1,
-    fillAlgorithm: "horizontal-serpentine",
-    objectOrder: "document",
-    enabled: true,
-    visible: true,
-    locked: false,
-    color: ["#3978eb", "#e58a2d", "#32a77f", "#9665d8", "#d65d8c", "#5a718f"][layerIndex % 6]
-  };
-  generatedLayerNames.set(layer.id, { kind: "numbered" });
-  return layer;
-}
-
-function addLayer() {
-  const layer = createLayerRecord();
-  currentDocument = createDocument({ ...currentDocument, layers: [...currentDocument.layers, layer] });
-  activeLayerId = layer.id;
-  selectedId = null;
-  selectedIds = [];
-  syncInspector();
-  renderPreview();
-  commitHistory();
-}
-
-function flashActiveLayer() {
-  void rasterPreview.flash(activeLayerId);
-}
-
-const layersPanel = new LayersPanel(byId("layers-list"), {
-  t: i18n.t,
-  onSelect: (layerId) => {
-    activeLayerId = layerId;
-    selectedId = null;
-    selectedIds = [];
-    syncInspector();
-    renderSelectionOnly();
-    flashActiveLayer();
-  },
-  onAdd: addLayer,
-  onUpdate: (layerId, patch) => {
-    try {
-      currentDocument = createDocument({
-        ...currentDocument,
-        layers: currentDocument.layers.map((layer) => layer.id === layerId ? { ...layer, ...patch } : layer)
-      });
-      if (Object.hasOwn(patch, "name")) generatedLayerNames.delete(layerId);
-      syncInspector();
-      renderPreview();
-      commitHistory();
-    } catch (error) {
-      showNotice(error);
-    }
-  },
-  onDelete: (layerId) => {
-    if (currentDocument.layers.length <= 1) return;
-    const remainingLayers = currentDocument.layers.filter((layer) => layer.id !== layerId);
-    const fallback = remainingLayers[0];
-    const elements = currentDocument.elements.map((element) =>
-      element.layerId === layerId ? { ...element, layerId: fallback.id } : element
-    );
-    currentDocument = createDocument({ ...currentDocument, layers: remainingLayers, elements });
-    generatedLayerNames.delete(layerId);
-    if (activeLayerId === layerId) activeLayerId = fallback.id;
-    syncInspector();
-    renderPreview();
-    commitHistory();
-  },
-  onDuplicate: duplicateLayer,
-  onMove: (layerId, direction) => {
-    if (direction !== "up" && direction !== "down") return;
-    const index = currentDocument.layers.findIndex((layer) => layer.id === layerId);
-    const targetIndex = index + (direction === "up" ? -1 : 1);
-    if (index < 0 || targetIndex < 0 || targetIndex >= currentDocument.layers.length) return;
-    const layers = [...currentDocument.layers];
-    [layers[index], layers[targetIndex]] = [layers[targetIndex], layers[index]];
-    currentDocument = createDocument({ ...currentDocument, layers });
-    renderPreview();
-    commitHistory();
-  }
+const layersController = createLayersController({
+  get activeLayerId() { return activeLayerId; },
+  set activeLayerId(value) { activeLayerId = value; },
+  get byId() { return byId; },
+  get commitHistory() { return commitHistory; },
+  get currentDocument() { return currentDocument; },
+  set currentDocument(value) { currentDocument = value; },
+  get duplicateLayer() { return duplicateLayer; },
+  get generatedLayerNames() { return generatedLayerNames; },
+  get i18n() { return i18n; },
+  get moveSelectionToLayer() { return moveSelectionToLayer; },
+  get rasterPreview() { return rasterPreview; },
+  get renderLayers() { return renderLayers; },
+  get renderPreview() { return renderPreview; },
+  get renderSelectionOnly() { return renderSelectionOnly; },
+  get selectedId() { return selectedId; },
+  set selectedId(value) { selectedId = value; },
+  get selectedIds() { return selectedIds; },
+  set selectedIds(value) { selectedIds = value; },
+  get showNotice() { return showNotice; },
+  get syncInspector() { return syncInspector; }
 });
-
-byId("add-layer").addEventListener("click", (event) => {
-  if (event.detail > 1) return;
-  addLayer();
-});
-byId("object-layer").addEventListener("change", (event) => {
-  const layer = currentDocument.layers.find((candidate) => candidate.id === event.target.value);
-  if (!layer || layer.locked) return;
-  moveSelectionToLayer(layer.id);
-  renderLayers();
-});
+const { showShortcuts, createLayerRecord, addLayer, layersPanel } = layersController;
 
 const toolbar = connectToolbar(byId("action-toolbar"), (toolId) => {
   activeTool = toolId;
