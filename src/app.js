@@ -1,25 +1,16 @@
 import { createDocument, jobStartSettings, machineFrame, planGrblJob } from "./core/document.js";
-
 import { createI18n } from "./core/i18n.js";
-
 import { ImageEditor as RasterImageEditor } from "../node_modules/@jodit/image-editor/dist/jodit-image-editor.js";
-
 import { DocumentHistory } from "./ui/history.js";
-
 import { PathEditor } from "./ui/path-editor.js";
-
 import { loadDesktopPlugins } from "./ui/plugins.js";
 import { createNativeMachineApi, isNativeApp } from "./machine/native-machine.js";
 import { availableJogAxes, machineAreaFromSettings } from "./machine/grbl.js";
 import { usableMotionSettings } from "./machine/job-time.js";
-
 import { ZOOM_DEFAULT } from "./ui/zoom.js";
-
 import enCatalog from "./locales/en.js";
 import ptBrCatalog from "./locales/pt-BR.js";
-
 import { setPlaybackRapidMmPerMinute } from "./ui/machine-preview.js";
-
 import { createEditorUtils } from "./ui/editor-utils.js";
 import { createDocumentControls } from "./ui/document-controls.js";
 import { createStage } from "./ui/stage.js";

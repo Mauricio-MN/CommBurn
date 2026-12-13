@@ -8,7 +8,25 @@ Este guia descreve os limites atuais da interface e como acrescentar ferramentas
 
 ## Módulos do navegador
 
-- `src/app.js`: composição dos módulos, estado de documento e ligação dos controles.
+- `src/app.js`: composição dos módulos e dono do estado compartilhado (documento, seleção, máquina). Os módulos extraídos recebem esse estado por um objeto `ctx` com getters/setters explícitos; nenhum módulo cria globais novos. Restam no `app.js` a composição, o estado e a UI de máquina ainda não extraída (conexão, controles, polling, jog e envio do trabalho).
+- `src/ui/app-shell.js`: locale da interface, leitura do documento a partir dos campos, commits de histórico e selo de salvamento.
+- `src/ui/action-wiring.js`: idioma, ações de arquivo e botões da apresentação.
+- `src/ui/editor-utils.js`: formatação, validação numérica, réguas, nomes de arquivo e download.
+- `src/ui/document-controls.js`: controles de documento, origem/âncora, fundo do palco e fontes.
+- `src/ui/stage.js`: tamanho da prancheta, réguas, grade, ímã (snap) e alças de seleção.
+- `src/ui/selection-inspector.js`: transições de seleção, sincronização do inspetor e lista de camadas.
+- `src/ui/inspector-fields.js`: campos do inspetor, propriedades rápidas e novo documento.
+- `src/ui/selection-ops.js`: menu de contexto e operações de seleção/camada (mover, remover, copiar/colar, duplicar).
+- `src/ui/layers-controller.js`: criação de camadas e ligação do painel de camadas; diálogo de atalhos.
+- `src/ui/document-tabs.js`: abas de documento com histórico, seleção e placement por aba.
+- `src/ui/document-io.js`: criação de texto/formas e importação/exportação SVG e de projeto.
+- `src/ui/preview.js`: avisos (notice), status de seleção/ferramenta e renderização SVG principal.
+- `src/ui/editor-wiring.js`: toolbar, controlador do canvas, atalhos de teclado e zoom da vista.
+- `src/ui/image-editor.js`: importação/edição de imagem raster (editor local Jodit).
+- `src/ui/image-vectorizer.js`: diálogo de vetorização raster→vetor com prévia em worker.
+- `src/ui/presentation-controller.js`: modo de apresentação guiada sobre os controles reais.
+- `src/ui/job-markers.js`: marcadores do trabalho (limites, origem/eixos, início/fim); só apresentação da referência calculada em worker.
+- `src/ui/machine-simulation-view.js`: prévia e simulação da máquina (desenho, canvas de reprodução, progresso e timeline); só apresenta o plano recebido, sem semântica de movimento/origem.
 - `src/ui/plugins.js`: carregador desktop local API v1 para os slots de extensão documentados.
 - `src/ui/toolbar.js`: catálogo de ferramentas, atalhos visuais e estado ativo.
 - `src/ui/canvas-controller.js`: seleção, conversão de coordenadas SVG/mm e interações de ponteiro.
