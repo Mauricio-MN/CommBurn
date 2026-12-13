@@ -1,7 +1,6 @@
 {
   "compilerOptions": {
-    "allowJs": true,
-    "checkJs": false,
+    "allowJs": false,
     "forceConsistentCasingInFileNames": true,
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "module": "NodeNext",
@@ -13,5 +12,5 @@
     "target": "ES2022",
     "types": ["node"]
   },
-  "include": ["src/core/**/*.ts", "src/core/**/*.js", "src/machine/**/*.ts", "src/machine/**/*.js"]
+  "include": ["src/core/**/*.ts", "src/machine/**/*.ts"]
 }
