@@ -4,7 +4,6 @@ import { ImageEditor as RasterImageEditor } from "../node_modules/@jodit/image-e
 import { DocumentHistory } from "./ui/history.js";
 import { PathEditor } from "./ui/path-editor.js";
 import { loadDesktopPlugins } from "./ui/plugins.js";
-import { createNativeMachineApi, isNativeApp } from "./machine/native-machine.js";
 import { machineAreaFromSettings } from "./machine/grbl.js";
 import { ZOOM_DEFAULT } from "./ui/zoom.js";
 import enCatalog from "./locales/en.js";
@@ -29,6 +28,7 @@ import { createMachineSimulationView } from "./ui/machine-simulation-view.js";
 import { createAppShell } from "./ui/app-shell.js";
 import { createActionWiring } from "./ui/action-wiring.js";
 import { createMachineControls } from "./ui/machine-controls.js";
+import { createMachineSession } from "./ui/machine-session.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -304,35 +304,6 @@ const previewModule = createPreview({
   get updateMachineControls() { return updateMachineControls; },
 });
 const { showNotice, renderSelectionStatus, renderActiveToolStatus, renderSelectionOnly, renderPreview } = previewModule;
-// Native builds have no Node server; machine requests go to the USB serial plugin instead.
-const nativeMachineApi = isNativeApp() ? createNativeMachineApi() : null;
-
-async function machineApi(path, method = "GET", body) {
-  if (nativeMachineApi) return nativeMachineApi(path, method, body);
-  const response = await fetch(path, {
-    method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined
-  });
-  const text = await response.text();
-  let result = null;
-  try {
-    result = text ? JSON.parse(text) : null;
-  } catch {
-    result = null;
-  }
-  if (!response.ok) {
-    const error = new Error(result?.error ?? `Machine request failed (${response.status})`);
-    if (result?.code) {
-      error.code = result.code;
-      error.params = result.params;
-    }
-    throw error;
-  }
-  if (result === null) throw new Error(`Machine request returned no JSON (${response.status})`);
-  return result;
-}
-
 const machineControls = createMachineControls({
   get byId() { return byId; },
   get connectButton() { return connectButton; },
@@ -375,181 +346,50 @@ let controllerLaserMode = null;
 let controllerMotionSettings = null;
 let controllerJogAxes = [];
 
-async function restoreMachineConnection() {
-  if (nativeMachineApi) {
-    simulateMachineButton.hidden = true;
-  }
-  try {
-    const state = await machineApi("/api/connection-status");
-    machineConnected = state.connected;
-    machineSimulation = state.simulated;
-    machineBusy = state.busy;
-    machineJogPending = Boolean(state.jogging);
-    machineResetFailed = Boolean(state.resetFailed);
-    if (machineBusy) {
-      setMachineState(machineSimulation ? "ui.machine.simulationRunning" : "ui.machine.jobRunning", {
-        completed: state.jobStatus.completed,
-        total: state.jobStatus.total
-      });
-      machineJobPaused = state.jobStatus.state === "paused";
-      machineJobStopRequested = false;
-      startMachinePolling();
-      void pollMachineJob();
-    } else if (machineConnected && machineResetFailed) {
-      setMachineState("ui.machine.resetFailed");
-    } else if (machineConnected) {
-      setMachineState(machineSimulation ? "ui.machine.simulatedConnected" : "ui.machine.connected");
-      if (!machineSimulation && state.settings) applyControllerSettings(state.settings);
-    }
-    updateMachineControls();
-    if (machineConnected && !machineSimulation && !machineBusy && !machineResetFailed) {
-      try {
-        const result = await machineApi("/api/settings", "POST", {});
-        reportControllerSettings(result);
-      } catch (error) {
-        reportControllerSettings({ settingsRead: false, settingsError: formatError(error) });
-      }
-    }
-  } catch {
-    setMachineState("ui.machine.disconnectedMode");
-  }
-}
-
-async function refreshPorts() {
-  const { ports, warning } = await machineApi("/api/ports");
-  const options = byId("serial-port-options");
-  options.replaceChildren(...ports.map((port) => {
-    const option = document.createElement("option");
-    option.value = port.path;
-    option.label = [port.path, port.manufacturer].filter(Boolean).join(" — ");
-    return option;
-  }));
-  const select = byId("discovered-ports");
-  const placeholder = document.createElement("option");
-  placeholder.value = "";
-  placeholder.dataset.i18n = "ui.machine.choosePort";
-  placeholder.textContent = i18n.t("ui.machine.choosePort");
-  select.replaceChildren(placeholder, ...ports.map((port) => {
-    const option = document.createElement("option");
-    option.value = port.path;
-    option.textContent = [port.path, port.manufacturer].filter(Boolean).join(" — ");
-    return option;
-  }));
-  select.value = ports.some((port) => port.path === serialPathInput.value) ? serialPathInput.value : "";
-  return { warning, count: ports.length };
-}
-
-async function pollMachineJob() {
-  if (machineJobPollInFlight) return;
-  machineJobPollInFlight = true;
-  try {
-    const result = await machineApi("/api/job-status");
-    if (machineSimulationPlan) {
-      renderMachineSimulationProgress(result.completed, result.total, result.state, result.position);
-    }
-    const paused = result.state === "paused";
-    if (paused !== machineJobPaused) {
-      machineJobPaused = paused;
-      updateMachineControls();
-    }
-    if (result.state === "running" || paused) {
-      const key = paused
-        ? "ui.machine.jobPaused"
-        : machineJobStopRequested
-          ? "ui.machine.jobStopping"
-          : machineSimulation ? "ui.machine.simulationRunning" : "ui.machine.jobRunning";
-      setMachineState(key, { completed: result.completed, total: result.total });
-      const liveFeed = result.report?.feedMmPerMinute;
-      if (Number.isFinite(liveFeed)) {
-        appendMachineState("ui.machine.liveFeed", {
-          feed: Math.round(liveFeed),
-          override: result.report.overrides?.feedPercent ?? 100
-        });
-      }
-      return;
-    }
-    clearInterval(statusPollTimer);
-    statusPollTimer = undefined;
-    machineBusy = false;
-    machineResetFailed = Boolean(result.resetFailed);
-    const stopRequested = machineJobStopRequested;
-    machineJobPaused = false;
-    machineJobStopRequested = false;
-    if (result.state === "complete") {
-        setMachineState(machineSimulation ? "ui.machine.simulationComplete" : "ui.machine.jobComplete");
-      showNotice(machineSimulation
-        ? i18n.t("ui.machine.simulationComplete")
-        : i18n.t("ui.machine.jobComplete"));
-    } else if (result.state === "stopped" && stopRequested && result.error === JOB_STOPPED_MESSAGE) {
-      setMachineState("ui.machine.jobStopped");
-      showNotice(i18n.t("ui.machine.jobStopped"));
-    } else if (result.state === "stopped") {
-      setMachineState("ui.machine.sendInterrupted", () => ({ error: formatError(new Error(result.error)) }));
-      if (machineResetFailed) appendMachineState("ui.machine.resetFailed");
-      showNotice(machineState.textContent);
-    } else {
-      setMachineState("ui.machine.connected");
-    }
-    updateMachineControls();
-  } catch (error) {
-    setMachineState("ui.machine.controllerFailure", () => ({ error: formatError(error) }));
-  } finally {
-    machineJobPollInFlight = false;
-  }
-}
-
-let connectionPollInFlight = false;
-async function pollMachineConnection() {
-  if (!machineConnected || connectionPollInFlight) return;
-  connectionPollInFlight = true;
-  try {
-    const state = await machineApi("/api/connection-status");
-    if (!state.connected && machineConnected) {
-      machineConnected = false;
-      machineSimulation = false;
-      machineResetFailed = false;
-      machineJogPending = false;
-      controllerJogAxes = [];
-      controllerLaserMode = null;
-      controllerMotionSettings = null;
-      setPlaybackRapidMmPerMinute(null);
-      setMachineState("ui.machine.disconnected");
-      showNotice(i18n.t("ui.machine.disconnected"));
-      updateMachineControls();
-    }
-  } catch (error) {
-    setMachineState("ui.machine.controllerFailure", () => ({ error: formatError(error) }));
-  } finally {
-    connectionPollInFlight = false;
-  }
-}
-
-function startMachinePolling() {
-  clearInterval(statusPollTimer);
-  statusPollTimer = setInterval(pollMachineJob, MACHINE_POLL_INTERVAL_MS);
-}
-
-async function controlMachineJob(action) {
-  try {
-    await machineApi(`/api/job-${action}`, "POST", {});
-    if (action === "pause") {
-      machineJobPaused = true;
-      showNotice(i18n.t("ui.machine.pauseWarning"));
-    } else if (action === "resume") {
-      machineJobPaused = false;
-    } else {
-      machineJobStopRequested = true;
-    }
-    updateMachineControls();
-    await pollMachineJob();
-  } catch (error) {
-    showNotice(error);
-  }
-}
-
-for (const button of machineJobControlButtons) {
-  button.addEventListener("click", () => controlMachineJob(button.dataset.machineJobControl));
-}
+const machineSession = createMachineSession({
+  get appendMachineState() { return appendMachineState; },
+  get applyControllerSettings() { return applyControllerSettings; },
+  get byId() { return byId; },
+  get controllerJogAxes() { return controllerJogAxes; },
+  set controllerJogAxes(value) { controllerJogAxes = value; },
+  get controllerLaserMode() { return controllerLaserMode; },
+  set controllerLaserMode(value) { controllerLaserMode = value; },
+  get controllerMotionSettings() { return controllerMotionSettings; },
+  set controllerMotionSettings(value) { controllerMotionSettings = value; },
+  get formatError() { return formatError; },
+  get i18n() { return i18n; },
+  get JOB_STOPPED_MESSAGE() { return JOB_STOPPED_MESSAGE; },
+  get MACHINE_POLL_INTERVAL_MS() { return MACHINE_POLL_INTERVAL_MS; },
+  get machineBusy() { return machineBusy; },
+  set machineBusy(value) { machineBusy = value; },
+  get machineConnected() { return machineConnected; },
+  set machineConnected(value) { machineConnected = value; },
+  get machineJobControlButtons() { return machineJobControlButtons; },
+  get machineJobPaused() { return machineJobPaused; },
+  set machineJobPaused(value) { machineJobPaused = value; },
+  get machineJobPollInFlight() { return machineJobPollInFlight; },
+  set machineJobPollInFlight(value) { machineJobPollInFlight = value; },
+  get machineJobStopRequested() { return machineJobStopRequested; },
+  set machineJobStopRequested(value) { machineJobStopRequested = value; },
+  get machineJogPending() { return machineJogPending; },
+  set machineJogPending(value) { machineJogPending = value; },
+  get machineResetFailed() { return machineResetFailed; },
+  set machineResetFailed(value) { machineResetFailed = value; },
+  get machineSimulation() { return machineSimulation; },
+  set machineSimulation(value) { machineSimulation = value; },
+  get machineSimulationPlan() { return machineSimulationPlan; },
+  get machineState() { return machineState; },
+  get renderMachineSimulationProgress() { return renderMachineSimulationProgress; },
+  get reportControllerSettings() { return reportControllerSettings; },
+  get serialPathInput() { return serialPathInput; },
+  get setMachineState() { return setMachineState; },
+  get showNotice() { return showNotice; },
+  get simulateMachineButton() { return simulateMachineButton; },
+  get statusPollTimer() { return statusPollTimer; },
+  set statusPollTimer(value) { statusPollTimer = value; },
+  get updateMachineControls() { return updateMachineControls; }
+});
+const { machineApi, restoreMachineConnection, refreshPorts, pollMachineJob, pollMachineConnection, startMachinePolling } = machineSession;
 
 const jobMarkers = createJobMarkers({
   get SIMULATOR_MAX_SPINDLE_SPEED() { return SIMULATOR_MAX_SPINDLE_SPEED; },
