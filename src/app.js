@@ -10,7 +10,7 @@ import {
 import { pathAspectRatio, restoreProportionPatch } from "./core/aspect.js";
 import { createI18n } from "./core/i18n.js";
 import { importTracedImageSvg } from "./core/image-trace.js";
-import { isFontInstalled, missingFontNoticeText } from "./font-availability.js";
+import { missingFontNoticeText } from "./font-availability.js";
 
 import { parseProject, serializeProject } from "./core/project.js";
 import { ImageEditor as RasterImageEditor } from "../node_modules/@jodit/image-editor/dist/jodit-image-editor.js";
@@ -59,6 +59,7 @@ import { createEditorUtils } from "./ui/editor-utils.js";
 import { createDocumentControls } from "./ui/document-controls.js";
 import { createStage } from "./ui/stage.js";
 import { createSelectionInspector } from "./ui/selection-inspector.js";
+import { createPreview } from "./ui/preview.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -412,20 +413,42 @@ function appendMachineState(key, values = {}) {
   renderMachineState();
 }
 
-function showNotice(message) {
-  if (message instanceof FieldValidationError) {
-    showNumberFieldError(message.input, message.result, i18n.t, message.message);
-    message.input.focus({ preventScroll: true });
-    return;
-  }
-  const text = message instanceof Error ? formatError(message) : message;
-  notice.textContent = text;
-  noticeLog.value = text;
-  notice.classList.add("visible");
-  clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => notice.classList.remove("visible"), 3000);
-}
-
+const previewModule = createPreview({
+  get FieldValidationError() { return FieldValidationError; },
+  get STAGE_ORIGIN() { return STAGE_ORIGIN; },
+  get SVG_NS() { return SVG_NS; },
+  get activeTool() { return activeTool; },
+  set activeTool(value) { activeTool = value; },
+  get artboard() { return artboard; },
+  get byId() { return byId; },
+  get currentDocument() { return currentDocument; },
+  set currentDocument(value) { currentDocument = value; },
+  get drawSizeHandles() { return drawSizeHandles; },
+  get formatError() { return formatError; },
+  get i18n() { return i18n; },
+  get missingFontElementIds() { return missingFontElementIds; },
+  set missingFontElementIds(value) { missingFontElementIds = value; },
+  get movedNodesNeedTransformRefresh() { return movedNodesNeedTransformRefresh; },
+  set movedNodesNeedTransformRefresh(value) { movedNodesNeedTransformRefresh = value; },
+  get notice() { return notice; },
+  get noticeLog() { return noticeLog; },
+  get noticeTimer() { return noticeTimer; },
+  set noticeTimer(value) { noticeTimer = value; },
+  get objects() { return objects; },
+  get rasterPreview() { return rasterPreview; },
+  readDocument,
+  get removeButton() { return removeButton; },
+  renderJobMarkers,
+  get renderLayers() { return renderLayers; },
+  get resizeBoard() { return resizeBoard; },
+  get selectedId() { return selectedId; },
+  set selectedId(value) { selectedId = value; },
+  get selectedIds() { return selectedIds; },
+  set selectedIds(value) { selectedIds = value; },
+  get selectionStatus() { return selectionStatus; },
+  updateMachineControls
+});
+const { showNotice, renderSelectionStatus, renderActiveToolStatus, renderSelectionOnly, renderPreview } = previewModule;
 // Native builds have no Node server; machine requests go to the USB serial plugin instead.
 const nativeMachineApi = isNativeApp() ? createNativeMachineApi() : null;
 
@@ -513,22 +536,6 @@ function updateMachineControls() {
     button.hidden = !jogAxes.has(button.dataset.jogAxis);
     button.disabled = !canJog || button.hidden;
   }
-}
-
-function renderSelectionStatus() {
-  selectionStatus.textContent = selectedIds.length === 0
-    ? i18n.t("ui.canvas.noSelection")
-    : selectedIds.length === 1
-      ? i18n.t("ui.canvas.selectionOne", { id: selectedId })
-      : i18n.t("ui.canvas.selectionCount", { count: selectedIds.length });
-}
-
-function renderActiveToolStatus() {
-  const tool = TOOLS.find((candidate) => candidate.id === activeTool);
-  const button = byId("action-toolbar").querySelector(`[data-tool="${activeTool}"]`);
-  const label = i18n.t(tool?.labelKey ?? "ui.tools.select.label");
-  const key = button?.querySelector("kbd")?.textContent ?? "";
-  byId("active-tool-status").textContent = i18n.t("ui.canvas.activeTool", { tool: label, key });
 }
 
 let controllerLaserMode = null;
@@ -916,91 +923,6 @@ function paintJobMarkers(documentModel, reference) {
 
 // The origin only decides machine coordinates; the STAGE always shows the drawing the same way up.
 const STAGE_ORIGIN = { corner: "top-left", flipX: false, flipY: false };
-
-function updateSelectionControls() {
-  renderSelectionStatus();
-  const selectedIdSet = new Set(selectedIds);
-  const selected = currentDocument.elements.filter((element) => selectedIdSet.has(element.id));
-  const hasLockedLayer = selected.some((element) =>
-    currentDocument.layers.find((layer) => layer.id === element.layerId)?.locked
-  );
-  removeButton.disabled = selected.length === 0 || hasLockedLayer;
-  byId("duplicate-selection").disabled = selected.length === 0 || hasLockedLayer;
-  renderLayers();
-  updateMachineControls();
-}
-
-function renderSelectionOnly() {
-  rasterPreview.reset();
-  const selection = new Set(selectedIds);
-  for (const node of objects.children) node.classList.toggle("selected", selection.has(node.dataset.id));
-  void rasterPreview.showSelection(selectedIds);
-  updateSelectionControls();
-  drawSizeHandles();
-}
-
-function renderPreview() {
-  try {
-    rasterPreview.reset();
-    currentDocument = readDocument();
-    const { widthMm, heightMm } = currentDocument;
-    artboard.setAttribute("viewBox", `0 0 ${widthMm} ${heightMm}`);
-    artboard.setAttribute("preserveAspectRatio", "xMidYMid meet");
-    let clipPath = artboard.querySelector("#artboard-object-clip");
-    if (!clipPath) {
-      let defs = artboard.querySelector(":scope > defs[data-artboard-defs]");
-      if (!defs) {
-        defs = document.createElementNS(SVG_NS, "defs");
-        defs.dataset.artboardDefs = "";
-        artboard.prepend(defs);
-      }
-      clipPath = document.createElementNS(SVG_NS, "clipPath");
-      clipPath.id = "artboard-object-clip";
-      clipPath.setAttribute("clipPathUnits", "userSpaceOnUse");
-      clipPath.append(document.createElementNS(SVG_NS, "rect"));
-      defs.append(clipPath);
-    }
-    const clipRect = clipPath.querySelector("rect");
-    clipRect.setAttribute("x", "0");
-    clipRect.setAttribute("y", "0");
-    clipRect.setAttribute("width", String(widthMm));
-    clipRect.setAttribute("height", String(heightMm));
-    objects.setAttribute("clip-path", "url(#artboard-object-clip)");
-    resizeBoard(widthMm, heightMm);
-    byId("canvas-size").textContent = `${widthMm} × ${heightMm} mm`;
-
-    const svgDocument = new DOMParser().parseFromString(renderSvg({ ...currentDocument, origin: STAGE_ORIGIN }), "image/svg+xml");
-    if (svgDocument.querySelector("parsererror")) throw new Error("Não foi possível desenhar este documento.");
-    missingFontElementIds = new Set(
-      currentDocument.elements
-        .filter((element) => element.type === "text" && !isFontInstalled(element.fontFamily))
-        .map((element) => element.id)
-    );
-    const selection = new Set(selectedIds);
-    const nodes = Array.from(svgDocument.querySelectorAll("[id]"), (node) => {
-      const nodeId = node.getAttribute("id");
-      const imported = document.importNode(node, true);
-      imported.dataset.id = nodeId;
-      imported.dataset.layerId = node.closest("[data-layer-id]")?.getAttribute("data-layer-id") ?? "";
-      const layer = currentDocument.layers.find((candidate) => candidate.id === imported.dataset.layerId);
-      if (layer?.locked) imported.dataset.locked = "true";
-      if (missingFontElementIds.has(nodeId)) {
-        // Shown with a generic face so the text stays visible while it blinks.
-        imported.classList.add("missing-font");
-        imported.setAttribute("font-family", "sans-serif");
-      }
-      if (selection.has(imported.dataset.id)) imported.classList.add("selected");
-      return imported;
-    });
-    objects.replaceChildren(...nodes);
-    movedNodesNeedTransformRefresh = false;
-    void rasterPreview.showSelection(selectedIds);
-    renderJobMarkers(currentDocument);
-    updateSelectionControls();
-  } catch (error) {
-    showNotice(error);
-  }
-}
 
 function addText() {
   const baseDocument = readDocument();
