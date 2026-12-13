@@ -6,7 +6,6 @@
     <meta name="theme-color" content="#f5f7fb">
     <title>CommBurn — Editor vetorial</title>
     <link rel="stylesheet" href="./src/styles.css">
-    <link rel="stylesheet" href="./src/mobile.css">
   </head>
   <body>
     <header class="topbar">
@@ -45,7 +44,6 @@
           <a href="#machine-panel" data-i18n="ui.sidebar.machine">Máquina</a>
           <a href="#object-inspector" data-i18n="ui.sidebar.object" hidden>Objeto</a>
         </nav>
-        <div class="mobile-more-slot" id="mobile-more-slot"></div>
         <section class="panel tool-panel" data-ui-module="action-toolbar" data-extension-slot="toolbar-tools">
           <div class="panel-heading"><span class="section-icon icon-blue" aria-hidden="true">⌘</span><div><h2 data-i18n="ui.action.title">Ação</h2><p data-i18n="ui.action.description">Escolha como interagir com os objetos</p></div></div>
           <div class="tool-grid" id="action-toolbar" role="toolbar" aria-label="Ferramentas de objeto" data-i18n-aria-label="ui.action.toolbar"></div>
@@ -313,10 +311,8 @@
         </section>
         <footer class="statusbar"><span id="selection-status" data-i18n="ui.canvas.noSelection">Nenhum objeto selecionado</span><span id="active-tool-status">Selecionar · V</span><span class="stage-note"><span class="status-dot"></span> <span data-i18n="ui.canvas.scale">Escala e medidas em milímetros</span></span><span>CommBurn</span></footer>
         <div id="notice" class="notice" role="status" aria-live="polite"></div>
-        <button class="mobile-panels-toggle" id="mobile-panels-toggle" type="button" aria-controls="workspace-sidebar" aria-expanded="false" data-i18n-aria-label="ui.canvas.panelsToggle" data-i18n-title="ui.canvas.panelsToggleTooltip" title="Mostrar ou ocultar o painel de ferramentas"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
       </section>
     </main>
-    <div class="mobile-scrim" id="mobile-scrim" hidden></div>
     <input id="svg-file-input" type="file" accept=".svg,.json,.jfif,.jpe,image/*,application/json" hidden>
     <dialog id="svg-import-dialog" class="svg-import-dialog" aria-labelledby="svg-import-title">
       <form method="dialog">

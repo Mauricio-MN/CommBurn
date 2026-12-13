@@ -85,7 +85,7 @@ test("index.html exposes the zoom controls with localized labels", () => {
 test("both locale catalogs define the zoom labels", () => {
   for (const file of ["src/locales/en.js", "src/locales/pt-BR.js"]) {
     const source = read(file);
-    for (const key of ["zoomGroup", "zoomIn", "zoomOut", "zoomReset"]) {
+    for (const key of ["zoomGroup", "zoomIn", "zoomOut", "zoomReset", "panView"]) {
       assert.match(source, new RegExp(`\\b${key}:`), `${file} is missing ${key}`);
     }
   }

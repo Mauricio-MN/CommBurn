@@ -495,6 +495,7 @@ export default Object.freeze({
       zoomIn: "Zoom in",
       zoomOut: "Zoom out",
       zoomReset: "Reset zoom to 100%",
+      panView: "Move view",
       panelsToggle: "Tools",
       panelsToggleTooltip: "Show or hide the tools panel",
       stageBackground: "Background",

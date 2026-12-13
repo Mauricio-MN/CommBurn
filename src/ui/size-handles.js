@@ -7,6 +7,8 @@ export const SIZE_HANDLES = Object.freeze({
 
 const MIN_SIZE_MM = 0.1;
 const GRIP_PX = 9;
+// Transparent touch target around each grip; keeps the drawn handle small but easy to hit with a finger.
+const HIT_PX = 44;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 export function isCornerHandle(handle) {
@@ -86,16 +88,20 @@ export function renderSizeHandles(group, bounds, mmPerPixel = 1, { rotation = fa
   const width = bounds.right - bounds.left;
   const height = bounds.bottom - bounds.top;
   const grip = GRIP_PX * mmPerPixel;
+  const hit = HIT_PX * mmPerPixel;
+  const handleBox = (className, handle, spec, size) => make(className, {
+    x: bounds.left + width * spec.x - size / 2,
+    y: bounds.top + height * spec.y - size / 2,
+    width: size,
+    height: size,
+    "data-size-handle": handle
+  });
   const nodes = [make("size-box", { x: bounds.left, y: bounds.top, width, height })];
-  for (const [handle, spec] of Object.entries(SIZE_HANDLES)) {
-    nodes.push(make("size-grip", {
-      x: bounds.left + width * spec.x - grip / 2,
-      y: bounds.top + height * spec.y - grip / 2,
-      width: grip,
-      height: grip,
-      "data-size-handle": handle
-    }));
-  }
+  const entries = Object.entries(SIZE_HANDLES);
+  // Corner targets come last so they win where an edge target overlaps them.
+  const hitOrder = [...entries.filter(([handle]) => !isCornerHandle(handle)), ...entries.filter(([handle]) => isCornerHandle(handle))];
+  for (const [handle, spec] of hitOrder) nodes.push(handleBox("size-grip-hit", handle, spec, hit));
+  for (const [handle, spec] of entries) nodes.push(handleBox("size-grip", handle, spec, grip));
   if (rotation) {
     const centerX = bounds.left + width / 2;
     const rotationY = bounds.top - 24 * mmPerPixel;
@@ -111,7 +117,13 @@ export function renderSizeHandles(group, bounds, mmPerPixel = 1, { rotation = fa
     handle.setAttribute("cy", String(rotationY));
     handle.setAttribute("r", String(5 * mmPerPixel));
     handle.setAttribute("data-rotate-handle", "");
-    nodes.push(stem, handle);
+    const hitArea = document.createElementNS(SVG_NS, "circle");
+    hitArea.setAttribute("class", "rotate-hit");
+    hitArea.setAttribute("cx", String(centerX));
+    hitArea.setAttribute("cy", String(rotationY));
+    hitArea.setAttribute("r", String(HIT_PX / 2 * mmPerPixel));
+    hitArea.setAttribute("data-rotate-handle", "");
+    nodes.push(stem, hitArea, handle);
   }
   group.append(...nodes);
 }

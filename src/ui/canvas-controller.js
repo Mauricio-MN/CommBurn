@@ -146,6 +146,10 @@ export class CanvasController {
     svg.addEventListener("contextmenu", (event) => this.onContextMenu(event));
   }
 
+  cancelInteraction() {
+    if (this.interaction) this.onPointerUp({ pointerId: this.interaction.pointerId }, true);
+  }
+
   onContextMenu(event) {
     const node = event.target.closest("[data-id]");
     if (!node) return;

@@ -12,7 +12,9 @@ import {
 import { parseProject, serializeProject } from "./core/project.js";
 import { ImageEditor as RasterImageEditor } from "../node_modules/@jodit/image-editor/dist/jodit-image-editor.js";
 import { CanvasController, getSelectionBounds } from "./ui/canvas-controller.js";
+import { attachStagePan } from "./ui/stage-pan.js";
 import { snapMove } from "./ui/snap.js";
+import { workspaceIntervals } from "./ui/grid-intervals.js";
 import { renderSizeHandles } from "./ui/size-handles.js";
 import { RasterPreview } from "./ui/raster-preview.js";
 import { DocumentHistory } from "./ui/history.js";
@@ -475,26 +477,6 @@ window.addEventListener("beforeunload", (event) => {
   event.returnValue = "";
 });
 
-function niceMetricInterval(pixelsPerMm, minimumPixels, maximumMm = Infinity) {
-  for (let exponent = -6; exponent <= 6; exponent += 1) {
-    const scale = 10 ** exponent;
-    for (const factor of [1, 2, 5]) {
-      const interval = factor * scale;
-      if (interval <= maximumMm && interval * pixelsPerMm >= minimumPixels) return interval;
-    }
-  }
-  return maximumMm;
-}
-
-function workspaceIntervals(pixelsPerMm) {
-  const gridStepMm = niceMetricInterval(pixelsPerMm, 28);
-  const majorStepCount = niceMetricInterval(gridStepMm * pixelsPerMm, 60);
-  return {
-    gridStepMm,
-    majorIntervalMm: gridStepMm * majorStepCount
-  };
-}
-
 function formatRulerValue(valueMm, intervalMm) {
   const decimals = Math.max(0, Math.min(6, -Math.floor(Math.log10(intervalMm))));
   return Number(valueMm.toFixed(decimals));
@@ -520,9 +502,13 @@ function renderRuler(container, lengthMm, pixelsPerMm, matrix, vertical = false,
     const mark = document.createElement("span");
     mark.className = `ruler-mark${isMajor ? " is-major" : " is-minor"}${index === 0 ? " is-start" : ""}${atEnd ? " is-end" : ""}`;
     if (isMajor) {
+      // The label carries the centering transform so the tick line stays exactly on its position.
       const coordinateMm = zeroAtEnd ? lengthMm - positionMm : positionMm;
-      mark.textContent = String(formatRulerValue(coordinateMm, majorIntervalMm))
+      const label = document.createElement("span");
+      label.className = "ruler-label";
+      label.textContent = String(formatRulerValue(coordinateMm, majorIntervalMm))
         + (index === lastMajorTickIndex ? " mm" : "");
+      mark.append(label);
     }
     mark.style[vertical ? "top" : "left"] = `${screenPosition(positionMm)}px`;
     container.append(mark);
@@ -535,16 +521,10 @@ function renderRuler(container, lengthMm, pixelsPerMm, matrix, vertical = false,
   }
 }
 
-// Space kept around the drawing for rulers and stage padding. Shells (e.g. the Android entry) can adjust it.
-let boardReserve = { stageHorizontal: 72, drawingInset: 42, stageVertical: 10 + 24 };
-// The magnet uses a fixed 10 mm increment; the visible grid follows the adaptive ruler intervals.
-const GRID_MM = 10;
+// Space kept around the drawing for rulers and stage padding.
+const boardReserve = { stageHorizontal: 72, drawingInset: 42, stageVertical: 10 + 24 };
 const SNAP_THRESHOLD_MM = 2;
 let gridEnabled = false;
-export function setBoardReserve(reserve) {
-  boardReserve = { ...boardReserve, ...reserve };
-  resizeBoard();
-}
 function resizeBoard(widthMm = currentDocument.widthMm, heightMm = currentDocument.heightMm) {
   const ratio = widthMm / heightMm;
   const availableWidth = Math.max(0, stage.clientWidth - boardReserve.stageHorizontal);
@@ -821,13 +801,20 @@ let movedNodesNeedTransformRefresh = false;
 
 let snapEnabled = false;
 
+// The magnet uses the same step as the visible grid and rulers.
+function currentGridStepMm() {
+  const matrix = artboard.getScreenCTM();
+  const pixelsPerMm = Math.max(0.01, Math.abs(matrix?.a ?? artboard.clientWidth / currentDocument.widthMm));
+  return workspaceIntervals(pixelsPerMm).gridStepMm;
+}
+
 function snapMoveDelta(ids, bounds, delta) {
   if (!snapEnabled) return delta;
   const moving = new Set(ids);
   const others = currentDocument.elements
     .filter((element) => !moving.has(element.id))
     .map((element) => getSelectionBounds([element]));
-  return snapMove(bounds, delta, others, { gridMm: GRID_MM, thresholdMm: SNAP_THRESHOLD_MM });
+  return snapMove(bounds, delta, others, { gridMm: currentGridStepMm(), thresholdMm: SNAP_THRESHOLD_MM });
 }
 
 const snapButton = byId("snap-toggle");
@@ -838,17 +825,47 @@ snapButton.addEventListener("click", () => {
 
 const gridButton = byId("grid-toggle");
 
-// Phone widths show the tools sheet through a floating button; the scrim closes it.
+// Phone widths show the tools sheet through a floating button; only the mobile build has these elements.
 const toolsSheet = byId("workspace-sidebar");
-const toolsSheetToggle = byId("mobile-panels-toggle");
-const toolsSheetScrim = byId("mobile-scrim");
-function setToolsSheetOpen(open) {
-  toolsSheet.classList.toggle("is-open", open);
-  toolsSheetToggle.setAttribute("aria-expanded", String(open));
-  toolsSheetScrim.hidden = !open;
+const toolsSheetToggle = document.getElementById("mobile-panels-toggle");
+const toolsSheetScrim = document.getElementById("mobile-scrim");
+if (toolsSheetToggle && toolsSheetScrim) {
+  const setToolsSheetOpen = (open) => {
+    toolsSheet.classList.toggle("is-open", open);
+    toolsSheetToggle.setAttribute("aria-expanded", String(open));
+    toolsSheetScrim.hidden = !open;
+  };
+  toolsSheetToggle.addEventListener("click", () => setToolsSheetOpen(!toolsSheet.classList.contains("is-open")));
+  toolsSheetScrim.addEventListener("click", () => setToolsSheetOpen(false));
+  const toolsSheetGrip = document.createElement("div");
+  toolsSheetGrip.className = "sheet-grip";
+  toolsSheetGrip.setAttribute("aria-hidden", "true");
+  toolsSheet.prepend(toolsSheetGrip);
+  let sheetDragStartY = null;
+  let sheetDragOffset = 0;
+  toolsSheetGrip.addEventListener("pointerdown", (event) => {
+    if (!toolsSheet.classList.contains("is-open") || !window.matchMedia("(max-width: 620px)").matches) return;
+    sheetDragStartY = event.clientY;
+    toolsSheetGrip.setPointerCapture(event.pointerId);
+    toolsSheet.style.transition = "none";
+  });
+  toolsSheetGrip.addEventListener("pointermove", (event) => {
+    if (sheetDragStartY === null) return;
+    sheetDragOffset = Math.max(0, event.clientY - sheetDragStartY);
+    toolsSheet.style.transform = `translateY(${sheetDragOffset}px)`;
+  });
+  const endSheetDrag = () => {
+    if (sheetDragStartY === null) return;
+    const closing = sheetDragOffset > toolsSheet.offsetHeight * 0.3;
+    sheetDragStartY = null;
+    sheetDragOffset = 0;
+    toolsSheet.style.transition = "";
+    toolsSheet.style.transform = "";
+    if (closing) setToolsSheetOpen(false);
+  };
+  toolsSheetGrip.addEventListener("pointerup", endSheetDrag);
+  toolsSheetGrip.addEventListener("pointercancel", endSheetDrag);
 }
-toolsSheetToggle.addEventListener("click", () => setToolsSheetOpen(!toolsSheet.classList.contains("is-open")));
-toolsSheetScrim.addEventListener("click", () => setToolsSheetOpen(false));
 gridButton.addEventListener("click", () => {
   gridEnabled = !gridEnabled;
   gridButton.setAttribute("aria-pressed", String(gridEnabled));
@@ -1083,13 +1100,6 @@ function reportControllerSettings(result) {
 async function restoreMachineConnection() {
   if (nativeMachineApi) {
     simulateMachineButton.hidden = true;
-  } else {
-    // Static hosts without the Node server cannot control a machine, so the machine panel is not offered there.
-    const probe = await fetch("/api/connection-status").catch(() => null);
-    if (!probe || probe.status === 404) {
-      byId("machine-panel").hidden = true;
-      return;
-    }
   }
   try {
     const state = await machineApi("/api/connection-status");
@@ -1590,6 +1600,11 @@ function exportSvg() {
 }
 
 function downloadFile(contents, filename, type) {
+  // Native WebViews cannot download blobs; the Android shell hands the file to the share sheet instead.
+  if (globalThis.commburnNativeShare) {
+    globalThis.commburnNativeShare(contents, filename).catch((error) => showNotice(error));
+    return;
+  }
   const url = URL.createObjectURL(new Blob([contents], { type }));
   const link = document.createElement("a");
   link.href = url;
@@ -3722,7 +3737,7 @@ const toolbar = connectToolbar(byId("action-toolbar"), (toolId) => {
   drawSizeHandles();
 }, { t: i18n.t });
 
-new CanvasController(artboard, {
+const canvasController = new CanvasController(artboard, {
   getDocument: () => currentDocument,
   getTool: () => activeTool,
   getSelectedIds: () => [...selectedIds],
@@ -3893,6 +3908,8 @@ stage.addEventListener("wheel", (event) => {
   setViewZoom(zoomByFactor(viewZoom, Math.exp(-event.deltaY * 0.002)), { x: event.clientX, y: event.clientY });
 }, { passive: false });
 renderZoomControls();
+const panToggle = document.getElementById("pan-toggle");
+if (panToggle) attachStagePan(stage, canvasController, panToggle);
 
 for (const button of document.querySelectorAll('[data-action="new"]')) button.addEventListener("click", addDocumentTab);
 for (const button of document.querySelectorAll('[data-action="import-svg"]')) {

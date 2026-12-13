@@ -30,13 +30,15 @@ for (const entry of files) {
 
 cpSync(join(root, "src"), join(www, "src"), { recursive: true });
 
-// The Android template is the same index.html with platform hooks, so the DOM and modules stay shared.
+// The Android template is the desktop index.html plus the phone layer, its hooks, and the native save hook.
 const indexPath = join(www, "index.html");
 const androidReplacements = [
-  ['<html lang="pt-BR">', '<html lang="pt-BR" class="platform-android">'],
-  ['content="width=device-width, initial-scale=1"', 'content="width=device-width, initial-scale=1, viewport-fit=cover"'],
-  ['<link rel="stylesheet" href="./src/mobile.css">', '<link rel="stylesheet" href="./src/android.css">'],
-  ['<script type="module" src="./src/app.js"></script>', '<script type="module" src="./src/android/app-android.js"></script>']
+  ['<link rel="stylesheet" href="./src/styles.css">', '<link rel="stylesheet" href="./src/styles.css">\n    <link rel="stylesheet" href="./src/mobile.css">'],
+  ['<section class="panel tool-panel" data-ui-module="action-toolbar"', '<div class="mobile-more-slot" id="mobile-more-slot"></div>\n        <section class="panel tool-panel" data-ui-module="action-toolbar"'],
+  ['<div id="notice" class="notice" role="status" aria-live="polite"></div>', '<div id="notice" class="notice" role="status" aria-live="polite"></div>\n        <button class="mobile-panels-toggle" id="mobile-panels-toggle" type="button" aria-controls="workspace-sidebar" aria-expanded="false" data-i18n-aria-label="ui.canvas.panelsToggle" data-i18n-title="ui.canvas.panelsToggleTooltip" title="Mostrar ou ocultar o painel de ferramentas"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>'],
+  ['data-i18n-title="ui.canvas.zoomIn">+</button>', 'data-i18n-title="ui.canvas.zoomIn">+</button><button class="button button-secondary zoom-button zoom-pan" id="pan-toggle" type="button" aria-pressed="false" aria-label="Mover a visualização" data-i18n-aria-label="ui.canvas.panView" title="Mover a visualização" data-i18n-title="ui.canvas.panView"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg></button>'],
+  ['<input id="svg-file-input"', '<div class="mobile-scrim" id="mobile-scrim" hidden></div>\n    <input id="svg-file-input"'],
+  ['<script type="module" src="./src/app.js"></script>', '<script type="module" src="./src/app.js"></script>\n    <script type="module" src="./src/android/app-android.js"></script>']
 ];
 let androidHtml = readFileSync(indexPath, "utf8");
 for (const [from, to] of androidReplacements) {
@@ -44,16 +46,6 @@ for (const [from, to] of androidReplacements) {
   androidHtml = androidHtml.replace(from, to);
 }
 writeFileSync(indexPath, androidHtml);
-
-// The Android build always uses the phone layout, whatever the window width.
-const compactMediaQuery = /@media \(max-width: 620px\)[^{]*\{/g;
-for (const name of ["styles.css"]) {
-  const file = join(www, "src", name);
-  const css = readFileSync(file, "utf8");
-  const forced = css.replace(compactMediaQuery, "@media all {");
-  if (forced === css) throw new Error(`Compact media query not found in ${name}`);
-  writeFileSync(file, forced);
-}
 
 const pathdataDir = join(root, "node_modules/svg-pathdata/lib");
 if (existsSync(pathdataDir)) {

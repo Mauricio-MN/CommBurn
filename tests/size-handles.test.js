@@ -97,13 +97,15 @@ test("the handle layer draws eight box grips sized in screen pixels", () => {
     assert.equal(group.children.length, 0);
     renderSizeHandles(group, box, 0.5);
     const handles = group.children.map((node) => node.attributes.get("data-size-handle")).filter(Boolean);
-    assert.equal(group.children.length, 9);
-    assert.deepEqual([...handles].sort(), ["e", "n", "ne", "nw", "s", "se", "sw", "w"]);
+    assert.equal(group.children.length, 17);
+    assert.deepEqual([...new Set(handles)].sort(), ["e", "n", "ne", "nw", "s", "se", "sw", "w"]);
+    const hit = group.children.find((node) => node.attributes.get("class") === "size-grip-hit" && node.attributes.get("data-size-handle") === "se");
+    assert.equal(hit.attributes.get("width"), "22");
     const grip = group.children.find((node) => node.attributes.get("class") === "size-grip" && node.attributes.get("data-size-handle") === "se");
     assert.equal(grip.attributes.get("width"), "4.5");
     assert.equal(grip.attributes.get("x"), String(30 - 2.25));
     renderSizeHandles(group, box, 0.5, { rotation: true });
-    assert.equal(group.children.length, 11);
+    assert.equal(group.children.length, 20);
     assert.ok(group.children.some((node) => node.attributes.get("data-rotate-handle") === ""));
   } finally {
     delete globalThis.document;
