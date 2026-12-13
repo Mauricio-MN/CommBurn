@@ -17,14 +17,13 @@ import { ImageEditor as RasterImageEditor } from "../node_modules/@jodit/image-e
 import { CanvasController } from "./ui/canvas-controller.js";
 import { attachStagePan } from "./ui/stage-pan.js";
 
-import { RasterPreview } from "./ui/raster-preview.js";
 import { DocumentHistory } from "./ui/history.js";
 import { installShortcuts, SHORTCUTS } from "./ui/shortcuts.js";
 import { connectToolbar, TOOLS } from "./ui/toolbar.js";
 import { installTooltips } from "./ui/tooltips.js";
 import { LayersPanel } from "./ui/layers-panel.js";
 import { PathEditor } from "./ui/path-editor.js";
-import { getInspectorSections } from "./ui/inspector-state.js";
+
 import { ADJUSTABLE_PROPERTIES, computeAdjustedUpdates } from "./core/property-adjust.js";
 import { loadDesktopPlugins } from "./ui/plugins.js";
 import { createNativeMachineApi, isNativeApp } from "./machine/native-machine.js";
@@ -41,7 +40,6 @@ import enCatalog from "./locales/en.js";
 import ptBrCatalog from "./locales/pt-BR.js";
 import { canMoveElementsToLayer, layerAcceptsKind, moveImagesToLayer, vectorTargetLayers } from "./core/image-layers.js";
 import { fitImportedToTable, importSvgTree, nextImportIdPrefix, validateSvgSource } from "./core/svg-import.js";
-import { selectMany as mergeSelection, selectOne } from "./ui/selection.js";
 
 import {
   createMachinePlayback,
@@ -60,6 +58,7 @@ import {
 import { createEditorUtils } from "./ui/editor-utils.js";
 import { createDocumentControls } from "./ui/document-controls.js";
 import { createStage } from "./ui/stage.js";
+import { createSelectionInspector } from "./ui/selection-inspector.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -357,271 +356,43 @@ const stageModule = createStage({
 });
 const { resizeBoard, drawSizeHandles, previewElementSelection, previewMatrixSelection, snapMoveDelta } = stageModule;
 
-function syncInspector() {
-  const inspector = byId("object-inspector");
-  const selectedIdSet = new Set(selectedIds);
-  const selectedElements = currentDocument.elements.filter((element) => selectedIdSet.has(element.id));
-  selectedIds = selectedElements.map((element) => element.id);
-  selectedId = selectedIds.at(-1) ?? null;
-  const selected = currentDocument.elements.find((element) => element.id === selectedId);
-  const isMultiple = selectedElements.length > 1;
-  inspector.hidden = selectedElements.length === 0;
-  const { isText, isPath, isImage, isSvgImage } = getInspectorSections(selected);
-  byId("text-inspector-fields").hidden = !isText;
-  byId("path-inspector-fields").hidden = !isPath;
-  byId("image-inspector-fields").hidden = !isImage;
-  byId("svg-inspector-fields").hidden = !isSvgImage;
-  byId("single-selection-fields").hidden = isMultiple;
-  byId("multi-selection-message").hidden = !isMultiple;
-  renderLayers();
-  syncQuickProperties();
-  if (!selected) return;
-  if (isMultiple) {
-    byId("inspector-kind").textContent = i18n.t("ui.inspector.selectedCount", { count: selectedElements.length });
-    const hasLockedLayer = selectedElements.some((element) =>
-      currentDocument.layers.find((layer) => layer.id === element.layerId)?.locked
-    );
-    removeButton.disabled = hasLockedLayer;
-    byId("duplicate-selection").disabled = hasLockedLayer;
-    return;
-  }
-
-  byId("inspector-kind").textContent = `${i18n.t(`ui.inspector.type.${selected.type}`)} · ${selected.id}`;
-  byId("shape-properties").hidden = isText;
-  byId("object-lock-ratio-field").hidden = isText;
-  byId("restore-ratio").hidden = !["path", "image", "svg-image"].includes(selected.type);
-  byId("object-text").value = isText ? selected.text : "";
-  byId("object-font").value = selected.fontFamily ?? "sans-serif";
-  byId("object-font-bold").checked = selected.fontWeight === "bold";
-  byId("object-font-italic").checked = selected.fontStyle === "italic";
-  const fontMissing = isText && missingFontElementIds.has(selected.id);
-  byId("missing-font-hint").hidden = !fontMissing;
-  byId("missing-font-hint").textContent = fontMissing ? i18n.t("ui.inspector.missingFont", { fontFamily: selected.fontFamily }) : "";
-  byId("object-x").value = selected.xMm;
-  byId("object-y").value = selected.yMm;
-  byId("object-width").value = selected.widthMm ?? "";
-  byId("object-height").value = selected.heightMm ?? "";
-  const positiveDimensions = ["rect", "ellipse"].includes(selected.type);
-  byId("object-width").min = positiveDimensions ? "0.1" : "0";
-  byId("object-height").min = positiveDimensions ? "0.1" : "0";
-  byId("object-rotation").value = selected.rotationDeg;
-  byId("object-skew-x").value = selected.skewXDeg;
-  byId("object-skew-y").value = selected.skewYDeg;
-  const layerLocked = currentDocument.layers.find((layer) => layer.id === selected.layerId)?.locked ?? false;
-  for (const input of inspector.querySelectorAll("input, textarea, select, button")) {
-    input.disabled = layerLocked && input.id !== "object-layer";
-  }
-  byId("object-layer").replaceChildren(...currentDocument.layers.map((layer, index) => new Option(getLayerDisplayName(layer, index), layer.id)));
-  byId("object-layer").value = selected.layerId;
-  const imageLayer = currentDocument.layers.find((layer) => layer.id === selected.layerId);
-  byId("open-image-vectorizer").disabled = !isImage || layerLocked;
-  removeButton.disabled = layerLocked;
-  byId("duplicate-selection").disabled = layerLocked;
-}
-
-function renderLayers() {
-  const displayLayers = currentDocument.layers.map((layer, index) => ({
-    ...layer,
-    name: getLayerDisplayName(layer, index)
-  }));
-  layersPanel?.render(displayLayers, currentDocument.elements, activeLayerId);
-  updateMachineControls();
-}
-
-function renderLayersForLocale() {
-  const active = document.activeElement?.closest("#layers-list [data-layer-property]");
-  const focusState = active ? {
-    layerId: active.closest("[data-layer-id]")?.dataset.layerId,
-    property: active.dataset.layerProperty,
-    value: active.type === "checkbox" ? active.checked : active.value,
-    selectionStart: active.type === "text" ? active.selectionStart : null,
-    selectionEnd: active.type === "text" ? active.selectionEnd : null
-  } : null;
-  renderLayers();
-  if (!focusState?.layerId) return;
-  const replacement = [...layersPanel.root.querySelectorAll("[data-layer-property]")].find((control) =>
-    control.dataset.layerProperty === focusState.property
-      && control.closest("[data-layer-id]")?.dataset.layerId === focusState.layerId
-  );
-  if (!replacement) return;
-  if (replacement.type === "checkbox") replacement.checked = focusState.value;
-  else replacement.value = focusState.value;
-  replacement.focus({ preventScroll: true });
-  if (focusState.selectionStart !== null && replacement.type === "text") {
-    replacement.setSelectionRange(focusState.selectionStart, focusState.selectionEnd);
-  }
-}
-
-function renderInspectorLocale() {
-  const selectedElements = currentDocument.elements.filter((element) => selectedIds.includes(element.id));
-  const selected = selectedElements.at(-1);
-  const kind = byId("inspector-kind");
-  if (selectedElements.length > 1) {
-    kind.textContent = i18n.t("ui.inspector.selectedCount", { count: selectedElements.length });
-  } else if (selected) {
-    kind.textContent = `${i18n.t(`ui.inspector.type.${selected.type}`)} · ${selected.id}`;
-  } else {
-    kind.textContent = i18n.t("ui.inspector.selected");
-  }
-  const layerSelect = byId("object-layer");
-  const selectedLayerId = layerSelect.value;
-  layerSelect.replaceChildren(...currentDocument.layers.map((layer, index) => new Option(getLayerDisplayName(layer, index), layer.id)));
-  layerSelect.value = selectedLayerId;
-}
-
-function getLayerDisplayName(layer, index) {
-  const generated = generatedLayerNames.get(layer.id);
-  if (generated?.kind === "engraving") return i18n.t("ui.layers.defaultEngravingName");
-  if (generated?.kind === "numbered") return i18n.t("ui.layers.defaultName", { index: index + 1 });
-  if (generated?.kind === "copy") {
-    const sourceIndex = currentDocument.layers.findIndex((candidate) => candidate.id === generated.sourceId);
-    const source = currentDocument.layers[sourceIndex];
-    const sourceMarker = source && generatedLayerNames.get(source.id);
-    const sourceName = source && sourceMarker ? getLayerDisplayName(source, sourceIndex) : generated.sourceName;
-    return `${i18n.t("ui.layers.copyName", { name: sourceName })}${generated.suffix ?? ""}`;
-  }
-  return layer.name;
-}
-
-function selectObject(id) {
-  selectedIds = id ? [id] : [];
-  selectedId = id;
-  const selected = currentDocument.elements.find((element) => element.id === id);
-  if (selected) activeLayerId = selected.layerId;
-  syncInspector();
-  renderSelectionOnly();
-}
-
-function changeSelection(ids) {
-  const availableIds = new Set(currentDocument.elements.map((element) => element.id));
-  const nextIds = [...new Set(ids)].filter((id) => availableIds.has(id));
-  if (nextIds.length === selectedIds.length && nextIds.every((id, index) => id === selectedIds[index])) return;
-  selectedIds = nextIds;
-  selectedId = selectedIds.at(-1) ?? null;
-  if (selectedIds.length === 1) {
-    const selected = currentDocument.elements.find((element) => element.id === selectedId);
-    if (selected) activeLayerId = selected.layerId;
-  }
-  syncInspector();
-  renderSelectionOnly();
-}
-
-function selectObjectWithOptions(id, options = {}) {
-  changeSelection(selectOne(selectedIds, id, options));
-}
-
-function selectObjects(ids, options = {}) {
-  changeSelection(mergeSelection(selectedIds, ids, options));
-}
-
-function updateSelected(patch, saveHistory = true, refreshInspector = true) {
-  const index = currentDocument.elements.findIndex((element) => element.id === selectedId);
-  if (index < 0) return;
-  try {
-    const elements = currentDocument.elements.map((element, itemIndex) =>
-      itemIndex === index ? { ...element, ...patch } : element
-    );
-    currentDocument = createDocument({ ...currentDocument, elements });
-    if (refreshInspector) syncInspector();
-    renderPreview();
-    if (saveHistory) commitHistory();
-  } catch (error) {
-    showNotice(error);
-  }
-}
-
-const rasterPreview = new RasterPreview(artboard, objects);
+const selectionInspector = createSelectionInspector({
+  get activeLayerId() { return activeLayerId; },
+  set activeLayerId(value) { activeLayerId = value; },
+  get artboard() { return artboard; },
+  get byId() { return byId; },
+  commitHistory,
+  get currentDocument() { return currentDocument; },
+  set currentDocument(value) { currentDocument = value; },
+  get drawSizeHandles() { return drawSizeHandles; },
+  get generatedLayerNames() { return generatedLayerNames; },
+  get i18n() { return i18n; },
+  get layersPanel() { return layersPanel; },
+  get missingFontElementIds() { return missingFontElementIds; },
+  set missingFontElementIds(value) { missingFontElementIds = value; },
+  get movePreviewPendingDrop() { return movePreviewPendingDrop; },
+  set movePreviewPendingDrop(value) { movePreviewPendingDrop = value; },
+  get movedNodesNeedTransformRefresh() { return movedNodesNeedTransformRefresh; },
+  set movedNodesNeedTransformRefresh(value) { movedNodesNeedTransformRefresh = value; },
+  get objects() { return objects; },
+  readDocument,
+  get removeButton() { return removeButton; },
+  renderJobMarkers,
+  renderPreview,
+  renderSelectionOnly,
+  renderSelectionStatus,
+  get selectedId() { return selectedId; },
+  set selectedId(value) { selectedId = value; },
+  get selectedIds() { return selectedIds; },
+  set selectedIds(value) { selectedIds = value; },
+  showNotice,
+  syncQuickProperties,
+  updateMachineControls
+});
+const { syncInspector, renderLayers, renderLayersForLocale, renderInspectorLocale, getLayerDisplayName, selectObject, changeSelection, selectObjectWithOptions, selectObjects, updateSelected, rasterPreview, previewMoveSelection, clearMovePreview, updateMany } = selectionInspector;
 // Set when a drag ends; the next model update keeps the already-shifted nodes instead of rebuilding them.
 let movePreviewPendingDrop = false;
 let movedNodesNeedTransformRefresh = false;
-
-// Phone widths show the tools sheet through a floating button; only the mobile build has these elements.
-const toolsSheet = byId("workspace-sidebar");
-const toolsSheetToggle = document.getElementById("mobile-panels-toggle");
-const toolsSheetScrim = document.getElementById("mobile-scrim");
-if (toolsSheetToggle && toolsSheetScrim) {
-  const setToolsSheetOpen = (open) => {
-    toolsSheet.classList.toggle("is-open", open);
-    toolsSheetToggle.setAttribute("aria-expanded", String(open));
-    toolsSheetScrim.hidden = !open;
-  };
-  toolsSheetToggle.addEventListener("click", () => setToolsSheetOpen(!toolsSheet.classList.contains("is-open")));
-  toolsSheetScrim.addEventListener("click", () => setToolsSheetOpen(false));
-  const toolsSheetGrip = document.createElement("div");
-  toolsSheetGrip.className = "sheet-grip";
-  toolsSheetGrip.setAttribute("aria-hidden", "true");
-  toolsSheet.prepend(toolsSheetGrip);
-  let sheetDragStartY = null;
-  let sheetDragOffset = 0;
-  toolsSheetGrip.addEventListener("pointerdown", (event) => {
-    if (!toolsSheet.classList.contains("is-open") || !window.matchMedia("(max-width: 620px)").matches) return;
-    sheetDragStartY = event.clientY;
-    toolsSheetGrip.setPointerCapture(event.pointerId);
-    toolsSheet.style.transition = "none";
-  });
-  toolsSheetGrip.addEventListener("pointermove", (event) => {
-    if (sheetDragStartY === null) return;
-    sheetDragOffset = Math.max(0, event.clientY - sheetDragStartY);
-    toolsSheet.style.transform = `translateY(${sheetDragOffset}px)`;
-  });
-  const endSheetDrag = () => {
-    if (sheetDragStartY === null) return;
-    const closing = sheetDragOffset > toolsSheet.offsetHeight * 0.3;
-    sheetDragStartY = null;
-    sheetDragOffset = 0;
-    toolsSheet.style.transition = "";
-    toolsSheet.style.transform = "";
-    if (closing) setToolsSheetOpen(false);
-  };
-  toolsSheetGrip.addEventListener("pointerup", endSheetDrag);
-  toolsSheetGrip.addEventListener("pointercancel", endSheetDrag);
-}
-
-function previewMoveSelection(ids, dxMm, dyMm) {
-  rasterPreview.preview(ids, dxMm, dyMm);
-}
-
-function clearMovePreview(options) {
-  const hadMove = Boolean(rasterPreview.move);
-  movePreviewPendingDrop = rasterPreview.finish(options);
-  if (hadMove) void rasterPreview.showSelection(selectedIds);
-  drawSizeHandles();
-}
-
-function updateMany(updates, saveHistory = true) {
-  const dropped = movePreviewPendingDrop;
-  movePreviewPendingDrop = false;
-  const patches = new Map(updates.map(({ id, patch }) => [id, patch]));
-  try {
-    const elementsById = new Map(currentDocument.elements.map((element) => [element.id, element]));
-    const layersById = new Map(currentDocument.layers.map((layer) => [layer.id, layer]));
-    for (const id of patches.keys()) {
-      const element = elementsById.get(id);
-      if (!element) throw new RangeError(`Objeto selecionado não encontrado: ${id}`);
-      if (layersById.get(element.layerId)?.locked) {
-        throw new Error("Desbloqueie todas as camadas selecionadas antes de transformar os objetos.");
-      }
-    }
-    const elements = currentDocument.elements.map((element) =>
-      patches.has(element.id) ? { ...element, ...patches.get(element.id) } : element
-    );
-    currentDocument = createDocument({ ...readDocument(), elements });
-    if (selectedIds.length === 1) syncInspector();
-    if (dropped) {
-      movedNodesNeedTransformRefresh = true;
-      renderJobMarkers(currentDocument);
-      renderSelectionStatus();
-      drawSizeHandles();
-    } else {
-      renderPreview();
-    }
-    if (saveHistory) commitHistory();
-  } catch (error) {
-    if (dropped) renderPreview();
-    showNotice(error);
-  }
-}
-
 function renderMachineState() {
   machineState.textContent = machineStateParts.map((renderPart) => renderPart()).join("");
 }
