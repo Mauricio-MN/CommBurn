@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "allowJs": false,
+    "declaration": false,
+    "noEmit": false,
+    "outDir": "src",
+    "removeComments": false,
+    "rootDir": "src",
+    "sourceMap": false
+  },
+  "exclude": [],
+  "extends": "./tsconfig.json",
+  "include": ["src/core/**/*.ts", "src/machine/**/*.ts"]
+}

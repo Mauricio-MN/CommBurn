@@ -29,6 +29,18 @@ Se código, teste e contrato divergirem, não altere o contrato para justificar 
 - Mantenha catálogo de ferramentas, slots de extensão, unidades, internacionalização, validação, histórico e fluxo de estado nas respectivas fontes existentes. Não crie estado ou catálogo paralelo.
 - Mude apenas call sites dependentes da alteração. Evite refactors oportunistas, formatação em massa e limpeza sem relação direta com a tarefa.
 
+## TypeScript gradual no núcleo
+
+`src/core/` e `src/machine/` estão migrando arquivo a arquivo de JavaScript com JSDoc para TypeScript, sem mudar caminhos: a fonte `src/core/foo.ts` compila para `src/core/foo.js`, no mesmo diretório, e o `.js` gerado continua versionado. Importadores (UI, CLI, servidor, testes), `build:www`, Electron, Android/Capacitor e plugins seguem apontando para os mesmos `.js`; nenhuma plataforma passa a exigir runtime novo.
+
+Fluxo ao tocar um arquivo já convertido:
+
+1. Edite somente o `.ts` — ele é a fonte da verdade. Nunca edite à mão o `.js` gerado ao lado dele.
+2. Rode `npm run build:core` (`tsc -p tsconfig.build.json`) para regenerar o `.js`.
+3. Commite `.ts` e `.js` gerado juntos, no mesmo commit.
+
+`npm run typecheck` cobre os `.ts` convertidos e os `.js` restantes de `src/core/` e `src/machine/` (estes últimos ainda com `// @ts-check` e JSDoc). O CI roda `build:core` e falha se o `.js` versionado divergir do que as fontes `.ts` geram, então esquecer o passo 2 ou editar o `.js` à mão quebra o CI, não a produção. Ao converter um arquivo novo: renomeie para `.ts`, remova o `// @ts-check`, transforme os `@typedef`/`@param`/`@returns` em tipos TypeScript, rode `build:core` e confira que o `.js` gerado só muda em formatação/comentários em relação ao anterior.
+
 ## TABUs de compatibilidade
 
 - Nunca remova, renomeie, arredonde, rasterize, reinterprete ou descarte silenciosamente dados de projetos editáveis para tornar carga, conversão ou exportação mais fácil.

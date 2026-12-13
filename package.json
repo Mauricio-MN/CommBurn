@@ -15,8 +15,9 @@
     "dist:msix": "electron-builder --win appx --publish never --config electron-builder.msix.cjs && node scripts/rename-msix.mjs",
     "build:www": "node scripts/build-www.mjs",
     "build:android": "node scripts/build-www.mjs && cap sync android",
+    "build:core": "tsc -p tsconfig.build.json",
     "lint": "eslint .",
-    "format:check": "prettier --check package.json tsconfig.json eslint.config.mjs prettier.config.mjs",
+    "format:check": "prettier --check package.json tsconfig.json tsconfig.build.json eslint.config.mjs prettier.config.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

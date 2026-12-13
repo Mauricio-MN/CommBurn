@@ -29,6 +29,10 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck
+      # The committed .js next to each converted .ts is generated output:
+      # fail if it no longer matches what the .ts sources compile to.
+      - run: npm run build:core
+      - run: git diff --exit-code -- src/core src/machine
       - run: npm test
       - run: npx playwright install --only-shell chromium
         timeout-minutes: 5
