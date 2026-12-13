@@ -10,9 +10,7 @@ import {
 import { pathAspectRatio, restoreProportionPatch } from "./core/aspect.js";
 import { createI18n } from "./core/i18n.js";
 import { importTracedImageSvg } from "./core/image-trace.js";
-import { missingFontNoticeText } from "./font-availability.js";
 
-import { parseProject, serializeProject } from "./core/project.js";
 import { ImageEditor as RasterImageEditor } from "../node_modules/@jodit/image-editor/dist/jodit-image-editor.js";
 import { CanvasController } from "./ui/canvas-controller.js";
 import { attachStagePan } from "./ui/stage-pan.js";
@@ -38,8 +36,8 @@ import {
 } from "./ui/field-validation.js";
 import enCatalog from "./locales/en.js";
 import ptBrCatalog from "./locales/pt-BR.js";
-import { canMoveElementsToLayer, layerAcceptsKind, moveImagesToLayer, vectorTargetLayers } from "./core/image-layers.js";
-import { fitImportedToTable, importSvgTree, nextImportIdPrefix, validateSvgSource } from "./core/svg-import.js";
+import { canMoveElementsToLayer, layerAcceptsKind, vectorTargetLayers } from "./core/image-layers.js";
+import { validateSvgSource } from "./core/svg-import.js";
 
 import {
   createMachinePlayback,
@@ -60,6 +58,7 @@ import { createDocumentControls } from "./ui/document-controls.js";
 import { createStage } from "./ui/stage.js";
 import { createSelectionInspector } from "./ui/selection-inspector.js";
 import { createPreview } from "./ui/preview.js";
+import { createDocumentIo } from "./ui/document-io.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -924,105 +923,46 @@ function paintJobMarkers(documentModel, reference) {
 // The origin only decides machine coordinates; the STAGE always shows the drawing the same way up.
 const STAGE_ORIGIN = { corner: "top-left", flipX: false, flipY: false };
 
-function addText() {
-  const baseDocument = readDocument();
-  const layer = baseDocument.layers.find((candidate) => candidate.id === activeLayerId);
-  if (!layer || layer.locked) throw new Error("Selecione uma camada desbloqueada para adicionar objetos.");
-  const element = {
-    id: `texto-${nextId++}`,
-    type: "text",
-    text: textInput.value || "Seu texto",
-    fontFamily: normalizeFontFamily(fontFamilyInput.value),
-    fontWeight: byId("new-font-bold").checked ? "bold" : "normal",
-    fontStyle: byId("new-font-italic").checked ? "italic" : "normal",
-    xMm: numberFrom(byId("new-x"), "Posição X"),
-    yMm: numberFrom(byId("new-y"), "Posição Y"),
-    fontSizeMm: numberFrom(fontSizeInput, "Tamanho do texto", Number.MIN_VALUE),
-    rotationDeg: 0,
-    skewXDeg: 0,
-    skewYDeg: 0,
-    layerId: activeLayerId
-  };
-  currentDocument = createDocument({ ...baseDocument, elements: [...baseDocument.elements, element] });
-  selectedIds = [element.id];
-  selectedId = element.id;
-  syncInspector();
-  renderPreview();
-  commitHistory();
-}
-
-function addShape() {
-  const baseDocument = readDocument();
-  const layer = baseDocument.layers.find((candidate) => candidate.id === activeLayerId);
-  if (!layer || layer.locked) throw new Error("Selecione uma camada desbloqueada para adicionar objetos.");
-  const type = byId("new-shape-type").value;
-  const element = {
-    id: `${type}-${nextId++}`,
-    type,
-    xMm: numberFrom(byId("new-x"), "Posição X"),
-    yMm: numberFrom(byId("new-y"), "Posição Y"),
-    widthMm: numberFrom(byId("new-shape-width"), "Largura", type === "line" ? 0 : Number.MIN_VALUE),
-    heightMm: numberFrom(byId("new-shape-height"), "Altura", type === "line" ? 0 : Number.MIN_VALUE),
-    rotationDeg: 0,
-    skewXDeg: 0,
-    skewYDeg: 0,
-    layerId: activeLayerId
-  };
-  if (type === "line" && element.widthMm === 0 && element.heightMm === 0) {
-    throw new RangeError("A linha precisa ter comprimento maior que zero.");
-  }
-  currentDocument = createDocument({ ...baseDocument, elements: [...baseDocument.elements, element] });
-  selectedIds = [element.id];
-  selectedId = element.id;
-  syncInspector();
-  renderPreview();
-  commitHistory();
-}
-
-function exportSvg() {
-  const svg = renderSvg(readDocument());
-  downloadFile(svg, getProjectFilename("svg"), "image/svg+xml;charset=utf-8");
-  showNotice("SVG exportado com medidas em milímetros.");
-}
-
-async function saveProject() {
-  const saveHistory = history;
-  const contents = serializeProject(readDocument());
-  const suggestedName = getProjectFilename("commburn.json");
-  const desktop = globalThis.commburnDesktop;
-  if (desktop?.saveProject) {
-    const currentPath = saveHistory.fileTarget?.path ?? null;
-    const savedPath = await desktop.saveProject({ contents, suggestedName, filePath: currentPath });
-    if (!savedPath) return;
-    saveHistory.markSaved({ path: savedPath });
-  } else if (typeof globalThis.showSaveFilePicker === "function") {
-    try {
-      let handle = saveHistory.fileTarget?.handle;
-      if (!handle) {
-        handle = await globalThis.showSaveFilePicker({
-          suggestedName,
-          types: [{ description: "CommBurn", accept: { "application/json": [".json"] } }]
-        });
-      }
-      const mode = { mode: "readwrite" };
-      if (await handle.queryPermission(mode) !== "granted" && await handle.requestPermission(mode) !== "granted") {
-        throw new Error("Permissão de escrita negada para o arquivo do projeto.");
-      }
-      const writable = await handle.createWritable();
-      await writable.write(contents);
-      await writable.close();
-      saveHistory.markSaved({ handle });
-    } catch (error) {
-      if (error?.name === "AbortError") return;
-      throw error;
-    }
-  } else {
-    downloadFile(contents, suggestedName, "application/json;charset=utf-8");
-    saveHistory.markSaved(saveHistory.fileTarget);
-  }
-  renderSaveState();
-  showNotice("Projeto editável salvo com camadas e objetos.");
-}
+const documentIo = createDocumentIo({
+  get activeLayerId() { return activeLayerId; },
+  set activeLayerId(value) { activeLayerId = value; },
+  get byId() { return byId; },
+  commitHistory,
+  createLayerRecord,
+  get currentDocument() { return currentDocument; },
+  set currentDocument(value) { currentDocument = value; },
+  get downloadFile() { return downloadFile; },
+  get fontFamilyInput() { return fontFamilyInput; },
+  get fontSizeInput() { return fontSizeInput; },
+  get generatedLayerNames() { return generatedLayerNames; },
+  get getProjectFilename() { return getProjectFilename; },
+  get heightInput() { return heightInput; },
+  get history() { return history; },
+  set history(value) { history = value; },
+  get i18n() { return i18n; },
+  get missingFontElementIds() { return missingFontElementIds; },
+  set missingFontElementIds(value) { missingFontElementIds = value; },
+  get nextId() { return nextId; },
+  set nextId(value) { nextId = value; },
+  get normalizeFontFamily() { return normalizeFontFamily; },
+  get numberFrom() { return numberFrom; },
+  get projectNameInput() { return projectNameInput; },
+  get projectNameIsUserValue() { return projectNameIsUserValue; },
+  set projectNameIsUserValue(value) { projectNameIsUserValue = value; },
+  readDocument,
+  get renderPreview() { return renderPreview; },
+  renderSaveState,
+  get selectedId() { return selectedId; },
+  set selectedId(value) { selectedId = value; },
+  get selectedIds() { return selectedIds; },
+  set selectedIds(value) { selectedIds = value; },
+  get setOrigin() { return setOrigin; },
+  get showNotice() { return showNotice; },
+  get syncInspector() { return syncInspector; },
+  get textInput() { return textInput; },
+  get widthInput() { return widthInput; }
+});
+const { addText, addShape, exportSvg, saveProject, importSvgFile, importProjectFile } = documentIo;
 
 function machineMaxSpindleSpeed(allowDefaultSmax = false) {
   const inputValue = Number(byId("machine-smax").value);
@@ -1810,92 +1750,6 @@ async function exportGcode() {
   const plan = createMachinePlan();
   downloadFile(plan.gcode, "commburn-trabalho.gcode", "text/plain;charset=utf-8");
   showNotice("G-code GRBL exportado. Confira a origem e os limites da máquina antes de executar.");
-}
-
-async function importSvgFile(file) {
-  if (!file) return;
-  if (!file.name.toLowerCase().endsWith(".svg")) throw new Error("Escolha um arquivo com extensão .svg.");
-  if (file.size > 10 * 1024 * 1024) throw new RangeError("O SVG deve ter no máximo 10 MB.");
-  const layer = currentDocument.layers.find((candidate) => candidate.id === activeLayerId);
-  if (!layer || layer.locked) throw new Error("Selecione uma camada desbloqueada para importar objetos.");
-  if (!globalThis.svgson?.parseSync) throw new Error("O parser SVG local não foi carregado.");
-
-  const source = await file.text();
-  const sanitizedSource = validateSvgSource(source);
-  const tree = globalThis.svgson.parseSync(sanitizedSource);
-  byId("svg-import-file-name").textContent = file.name;
-  const dialog = byId("svg-import-dialog");
-  const mode = await new Promise((resolve) => {
-    dialog.addEventListener("close", () => {
-      resolve(dialog.returnValue === "import" ? byId("svg-import-mode").value : null);
-    }, { once: true });
-    dialog.showModal();
-  });
-  if (!mode) return;
-
-  const importOptions = {
-    layerId: activeLayerId,
-    fallbackLayer: layer,
-    idPrefix: nextImportIdPrefix(currentDocument.elements.map((element) => element.id), nextId)
-  };
-  if (mode === "editable") {
-    importOptions.forceLayerId = activeLayerId;
-  }
-  importOptions.splitShapes = byId("svg-import-split").checked;
-  const imported = fitImportedToTable(importSvgTree(tree, importOptions), currentDocument.widthMm, currentDocument.heightMm);
-  // Raster images never share a layer with vectors, so SVG images get their own layer.
-  const imageLayer = imported.elements.some((element) => element.type === "image") ? createLayerRecord() : null;
-  const importedElements = imageLayer ? moveImagesToLayer(imported.elements, imageLayer.id) : imported.elements;
-  const elements = [...currentDocument.elements, ...importedElements];
-  currentDocument = createDocument({
-    ...currentDocument,
-    layers: [...currentDocument.layers, ...imported.layers.filter((candidate) => candidate.id !== activeLayerId), ...(imageLayer ? [imageLayer] : [])],
-    elements
-  });
-  widthInput.value = currentDocument.widthMm;
-  heightInput.value = currentDocument.heightMm;
-  nextId += imported.elements.length;
-  selectedIds = [imported.elements.at(-1).id];
-  selectedId = selectedIds[0];
-  syncInspector();
-  renderPreview();
-  commitHistory();
-  const imageNotice = imageLayer ? ` ${i18n.t("ui.dialogs.svgImagesNewLayer")}` : "";
-  const styleCount = imported.ignoredStyles.reduce((total, entry) => total + entry.count, 0);
-  const importNotice = imported.scale < 1
-    ? `SVG importado: ${imported.elements.length} objeto(s), reduzido a ${(imported.scale * 100).toFixed(1)}% para caber na mesa. A área de trabalho foi mantida.`
-    : `SVG importado: ${imported.elements.length} objeto(s) editável(is), em milímetros.`;
-  showNotice(`${styleCount
-    ? `${importNotice} ${i18n.t("ui.import.styleIgnored", { count: styleCount })}`
-    : importNotice}${imageNotice}${missingFontNotice()}`);
-}
-
-// Fonts are never embedded in project or SVG files, so loading one that uses a font this computer lacks is warned about.
-function missingFontNotice() {
-  return missingFontNoticeText(currentDocument.elements, missingFontElementIds, i18n.t);
-}
-
-async function importProjectFile(file) {
-  if (file.size === 0 || file.size > 50 * 1024 * 1024) {
-    throw new RangeError("O projeto deve ter entre 1 byte e 50 MB.");
-  }
-  const imported = parseProject(await file.text());
-  projectNameInput.value = file.name.replace(/(?:\.commburn)?\.json$/i, "") || i18n.t("app.unsavedProject");
-  projectNameIsUserValue = true;
-  currentDocument = imported;
-  generatedLayerNames.clear();
-  activeLayerId = imported.layers[0].id;
-  selectedIds = [];
-  selectedId = null;
-  widthInput.value = imported.widthMm;
-  heightInput.value = imported.heightMm;
-  setOrigin(imported.origin);
-  history.reset(imported);
-  history.markSaved(null);
-  syncInspector();
-  renderPreview();
-  renderSaveState();
-  showNotice(`Projeto CommBurn carregado e validado.${missingFontNotice()}`);
 }
 
 function layerAcceptsImages(layer) {
