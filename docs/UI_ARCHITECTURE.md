@@ -8,7 +8,7 @@ Este guia descreve os limites atuais da interface e como acrescentar ferramentas
 
 ## Módulos do navegador
 
-- `src/app.js`: composição dos módulos e dono do estado compartilhado (documento, seleção, máquina). Os módulos extraídos recebem esse estado por um objeto `ctx` com getters/setters explícitos; nenhum módulo cria globais novos. Restam no `app.js` a composição, o estado e a UI de máquina ainda não extraída (conexão, controles, polling, jog e envio do trabalho).
+- `src/app.js`: composição dos módulos e dono do estado compartilhado (documento, seleção, máquina). Os módulos extraídos recebem esse estado por um objeto `ctx` com getters/setters explícitos; nenhum módulo cria globais novos. Restam no `app.js` só a composição, o estado, a inicialização e o carregamento de plugins desktop.
 - `src/ui/app-shell.js`: locale da interface, leitura do documento a partir dos campos, commits de histórico e selo de salvamento.
 - `src/ui/action-wiring.js`: idioma, ações de arquivo e botões da apresentação.
 - `src/ui/editor-utils.js`: formatação, validação numérica, réguas, nomes de arquivo e download.
@@ -27,6 +27,10 @@ Este guia descreve os limites atuais da interface e como acrescentar ferramentas
 - `src/ui/presentation-controller.js`: modo de apresentação guiada sobre os controles reais.
 - `src/ui/job-markers.js`: marcadores do trabalho (limites, origem/eixos, início/fim); só apresentação da referência calculada em worker.
 - `src/ui/machine-simulation-view.js`: prévia e simulação da máquina (desenho, canvas de reprodução, progresso e timeline); só apresenta o plano recebido, sem semântica de movimento/origem.
+- `src/ui/machine-controls.js`: direção/rótulos do jog, linha de estado da máquina, guardas de habilitação dos controles e settings do controlador ($30/$32, limites de movimento, eixos de jog).
+- `src/ui/machine-session.js`: transporte (API do servidor ou plugin USB serial nativo), restauração da conexão, descoberta de portas, polling de trabalho/conexão e controle do trabalho (pausar/retomar/parar).
+- `src/ui/machine-planning.js`: resolução do S máximo, decodificação de rasters das camadas de imagem, placement (modo/âncora de início, sistema de coordenadas), criação do plano e exportação de G-code.
+- `src/ui/machine-wiring.js`: handlers dos botões da máquina (portas, conectar/simular/desconectar, settings/área, jog, placement, posição, zero, home e envio do trabalho), com a mesma ordem de guardas e os mesmos endpoints/payloads de antes.
 - `src/ui/plugins.js`: carregador desktop local API v1 para os slots de extensão documentados.
 - `src/ui/toolbar.js`: catálogo de ferramentas, atalhos visuais e estado ativo.
 - `src/ui/canvas-controller.js`: seleção, conversão de coordenadas SVG/mm e interações de ponteiro.
