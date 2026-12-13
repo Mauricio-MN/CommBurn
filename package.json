@@ -68,6 +68,7 @@
       "LICENSE",
       "LICENSE-PLUGINS",
       "src/**/*",
+      "!src/**/*.ts",
       "!tests/**",
       "!docs/**",
       "!cli/**"

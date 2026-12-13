@@ -28,7 +28,12 @@ for (const entry of files) {
   cpSync(join(root, from), target);
 }
 
-cpSync(join(root, "src"), join(www, "src"), { recursive: true });
+// TypeScript sources in src/core and src/machine compile to the .js beside
+// them; only the .js ships, so the inert .ts files stay out of www/Android.
+cpSync(join(root, "src"), join(www, "src"), {
+  recursive: true,
+  filter: (source) => !source.endsWith(".ts")
+});
 
 // The Android template is the desktop index.html plus the phone layer, its hooks, and the native save hook.
 const indexPath = join(www, "index.html");
