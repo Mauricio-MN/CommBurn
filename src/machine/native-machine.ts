@@ -1,4 +1,5 @@
 import { renderGrblJob } from "../core/document.js";
+import type { DocumentInput, GrblJobSettings } from "../core/document.js";
 import { GrblConnection, verifyDynamicLaserMode } from "./grbl.js";
 
 const baudCandidates = [115200, 230400, 57600, 250000];
@@ -250,7 +251,9 @@ export function createNativeMachineApi({ plugin = (globalThis as CapacitorGlobal
     if (activeJob || activeJog) throw new Error("Machine motion is already running");
     connection.assertReadyForJob();
     if (input.safetyConfirmed !== true) throw new Error("Confirm the laser safety checklist before sending a job");
-    const gcode = renderGrblJob(input.document, input.settings);
+    // The request body is untrusted JSON; renderGrblJob validates the document
+    // and settings at runtime before any G-code is produced.
+    const gcode = renderGrblJob(input.document as DocumentInput, input.settings as GrblJobSettings);
     activeJob = true;
     const jobConnection = connection;
     try {

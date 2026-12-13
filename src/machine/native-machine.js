@@ -181,6 +181,8 @@ export function createNativeMachineApi({ plugin = globalThis.Capacitor?.Plugins?
         connection.assertReadyForJob();
         if (input.safetyConfirmed !== true)
             throw new Error("Confirm the laser safety checklist before sending a job");
+        // The request body is untrusted JSON; renderGrblJob validates the document
+        // and settings at runtime before any G-code is produced.
         const gcode = renderGrblJob(input.document, input.settings);
         activeJob = true;
         const jobConnection = connection;
