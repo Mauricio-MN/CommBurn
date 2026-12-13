@@ -1,14 +1,17 @@
-import { createDocument, jobReferencePoints, jobStartSettings, machineFrame, planGrblJob, planToDocumentSpace, renderSvg, unlockedElementIds } from "./core/document.js";
+import {
+  createDocument,
+  jobStartSettings,
+  machineFrame,
+  planGrblJob,
+  planToDocumentSpace,
+  renderSvg,
+  unlockedElementIds
+} from "./core/document.js";
 import { pathAspectRatio, restoreProportionPatch } from "./core/aspect.js";
 import { createI18n } from "./core/i18n.js";
 import { importTracedImageSvg } from "./core/image-trace.js";
 import { isFontInstalled, missingFontNoticeText } from "./font-availability.js";
-import {
-  cacheSystemFontFamilies,
-  createFontPicker,
-  listSystemFontFamilies,
-  readCachedSystemFontFamilies
-} from "./ui/font-options.js";
+
 import { parseProject, serializeProject } from "./core/project.js";
 import { ImageEditor as RasterImageEditor } from "../node_modules/@jodit/image-editor/dist/jodit-image-editor.js";
 import { CanvasController, getSelectionBounds } from "./ui/canvas-controller.js";
@@ -41,16 +44,7 @@ import ptBrCatalog from "./locales/pt-BR.js";
 import { canMoveElementsToLayer, layerAcceptsKind, moveImagesToLayer, vectorTargetLayers } from "./core/image-layers.js";
 import { fitImportedToTable, importSvgTree, nextImportIdPrefix, validateSvgSource } from "./core/svg-import.js";
 import { selectMany as mergeSelection, selectOne } from "./ui/selection.js";
-import {
-  applyStageBackground,
-  applyStageBackgroundMode,
-  normalizeStageBackground,
-  normalizeStageBackgroundMode,
-  STAGE_BACKGROUND_DEFAULT,
-  STAGE_BACKGROUND_MODE_DEFAULT,
-  STAGE_BACKGROUND_MODE_STORAGE_KEY,
-  STAGE_BACKGROUND_STORAGE_KEY
-} from "./ui/stage-background.js";
+
 import {
   createMachinePlayback,
   createMachineTrack,
@@ -66,6 +60,7 @@ import {
   PRESENTATION_STEPS
 } from "./ui/presentation.js";
 import { createEditorUtils } from "./ui/editor-utils.js";
+import { createDocumentControls } from "./ui/document-controls.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -141,130 +136,11 @@ const IMAGE_EDITOR_PT_BR = {
     "Reset all changes? You can still undo afterwards.": "Redefinir todas as alterações? Ainda será possível desfazer depois."
   }
 };
-const widthInput = byId("width");
-const heightInput = byId("height");
-const originInput = byId("origin");
-const originButtons = [...document.querySelectorAll("[data-origin-corner]")];
-function setOriginCorner(corner) {
-  originInput.value = corner;
-  for (const button of originButtons) {
-    button.setAttribute("aria-checked", String(button.dataset.originCorner === corner));
-  }
-}
-for (const button of originButtons) {
-  button.addEventListener("click", () => {
-    setOriginCorner(button.dataset.originCorner);
-    originInput.dispatchEvent(new Event("change"));
-  });
-}
-const flipXInput = byId("flip-x");
-const flipYInput = byId("flip-y");
-function readOrigin() {
-  return { corner: originInput.value, flipX: flipXInput.checked, flipY: flipYInput.checked };
-}
-function setOrigin(origin) {
-  setOriginCorner(origin.corner);
-  flipXInput.checked = Boolean(origin.flipX);
-  flipYInput.checked = Boolean(origin.flipY);
-}
-const startAnchorInput = byId("start-anchor");
-const startAnchorButtons = [...document.querySelectorAll("[data-anchor-point]")];
-function setStartAnchor(point) {
-  startAnchorInput.value = point;
-  for (const button of startAnchorButtons) {
-    button.setAttribute("aria-checked", String(button.dataset.anchorPoint === point));
-  }
-}
-for (const button of startAnchorButtons) {
-  button.addEventListener("click", () => {
-    setStartAnchor(button.dataset.anchorPoint);
-    startAnchorInput.dispatchEvent(new Event("change"));
-  });
-}
-const textInput = byId("text-content");
-const fontFamilyInput = byId("font-family");
-const fontSizeInput = byId("font-size");
-const artboard = byId("artboard");
-const stageBackgroundInput = byId("stage-background");
-let storedStageBackground = STAGE_BACKGROUND_DEFAULT;
-try { storedStageBackground = localStorage.getItem(STAGE_BACKGROUND_STORAGE_KEY) ?? STAGE_BACKGROUND_DEFAULT; } catch {}
-stageBackgroundInput.value = normalizeStageBackground(storedStageBackground);
-applyStageBackground(artboard, stageBackgroundInput.value);
-const checkerboardButton = byId("checkerboard-toggle");
-let storedStageBackgroundMode = STAGE_BACKGROUND_MODE_DEFAULT;
-try { storedStageBackgroundMode = localStorage.getItem(STAGE_BACKGROUND_MODE_STORAGE_KEY) ?? STAGE_BACKGROUND_MODE_DEFAULT; } catch {}
-function setStageBackgroundMode(mode) {
-  const normalizedMode = normalizeStageBackgroundMode(mode);
-  applyStageBackgroundMode(artboard, normalizedMode);
-  checkerboardButton.setAttribute("aria-pressed", String(normalizedMode === "checkerboard"));
-  try { localStorage.setItem(STAGE_BACKGROUND_MODE_STORAGE_KEY, normalizedMode); } catch {}
-}
-setStageBackgroundMode(storedStageBackgroundMode);
-checkerboardButton.addEventListener("click", () => {
-  setStageBackgroundMode(artboard.dataset.backgroundMode === "checkerboard" ? "color" : "checkerboard");
+const documentControls = createDocumentControls({
+  get byId() { return byId; },
+  get i18n() { return i18n; }
 });
-stageBackgroundInput.addEventListener("input", () => {
-  const color = normalizeStageBackground(stageBackgroundInput.value);
-  applyStageBackground(artboard, color);
-  try { localStorage.setItem(STAGE_BACKGROUND_STORAGE_KEY, color); } catch {}
-});
-const fontListStatus = byId("font-list-status");
-let systemFontFamilies = [];
-try { systemFontFamilies = readCachedSystemFontFamilies(localStorage); } catch {}
-const fontPickers = [];
-
-function getFontChoices() {
-  const builtIn = [
-    { family: "sans-serif", label: i18n.t("ui.creation.sansSerif") },
-    { family: "serif", label: i18n.t("ui.creation.serif") },
-    { family: "monospace", label: i18n.t("ui.creation.monospace") },
-    ...["Arial", "Helvetica", "Times New Roman", "Georgia", "Verdana", "Courier New", "Segoe UI", "Roboto"]
-      .map((family) => ({ family }))
-  ];
-  const known = new Set(builtIn.map(({ family }) => family.toLowerCase()));
-  return [...builtIn, ...systemFontFamilies
-    .filter((family) => !known.has(family.toLowerCase()))
-    .map((family) => ({ family }))];
-}
-
-for (const input of [fontFamilyInput, byId("object-font")]) {
-  fontPickers.push(createFontPicker(input, {
-    getFonts: getFontChoices,
-    fontFaceSet: document.fonts,
-    emptyText: i18n.t("ui.creation.noFontMatches")
-  }));
-}
-
-// Installed fonts need a user gesture and browser permission; the typed-name flow stays available either way.
-let systemFontsState = "idle";
-async function loadSystemFonts() {
-  if (systemFontsState === "loading") return;
-  systemFontsState = "loading";
-  const { status, families } = await listSystemFontFamilies(window);
-  if (status !== "loaded") {
-    systemFontsState = "failed";
-    fontListStatus.hidden = false;
-    fontListStatus.textContent = i18n.t(status === "unsupported" ? "ui.creation.systemFontsUnsupported" : "ui.creation.systemFontsDenied");
-    return;
-  }
-  systemFontsState = "loaded";
-  systemFontFamilies = families;
-  try { cacheSystemFontFamilies(localStorage, families); } catch {}
-  for (const picker of fontPickers) picker.refresh();
-  fontListStatus.hidden = true;
-}
-byId("load-system-fonts").addEventListener("click", () => { void loadSystemFonts(); });
-// The desktop app lists installed fonts on the first click in a font field (the gesture the browser
-// API requires), so it needs no button. Fonts are never embedded in project or SVG files.
-if (window.commburnDesktop) {
-  byId("load-system-fonts").hidden = true;
-  for (const input of [fontFamilyInput, byId("object-font")]) {
-    input.addEventListener("pointerdown", () => {
-      if (systemFontsState === "idle") void loadSystemFonts();
-    });
-  }
-}
-
+const { widthInput, heightInput, originInput, flipXInput, flipYInput, readOrigin, setOrigin, startAnchorInput, setStartAnchor, textInput, fontFamilyInput, fontSizeInput, artboard } = documentControls;
 const editorUtils = createEditorUtils({
   get i18n() { return i18n; },
   get projectNameInput() { return projectNameInput; },
@@ -418,7 +294,6 @@ function updateJogDirectionLabels() {
     button.title = label;
   }
 }
-
 
 for (const input of document.querySelectorAll('input[type="number"]:not([data-layer-property])')) {
   input.addEventListener("input", () => {
@@ -856,7 +731,6 @@ function updateMany(updates, saveHistory = true) {
     showNotice(error);
   }
 }
-
 
 function renderMachineState() {
   machineState.textContent = machineStateParts.map((renderPart) => renderPart()).join("");
@@ -1522,13 +1396,11 @@ function addShape() {
   commitHistory();
 }
 
-
 function exportSvg() {
   const svg = renderSvg(readDocument());
   downloadFile(svg, getProjectFilename("svg"), "image/svg+xml;charset=utf-8");
   showNotice("SVG exportado com medidas em milímetros.");
 }
-
 
 async function saveProject() {
   const saveHistory = history;
@@ -2442,7 +2314,6 @@ async function importProjectFile(file) {
   renderSaveState();
   showNotice(`Projeto CommBurn carregado e validado.${missingFontNotice()}`);
 }
-
 
 function layerAcceptsImages(layer) {
   return layerAcceptsKind(currentDocument.elements, layer.id, "raster");
