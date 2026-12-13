@@ -20,9 +20,9 @@ test("the PC stylesheet has no media queries, so vertical desktop screens keep t
 test("the mobile stylesheet holds the small-screen, tablet and touch-dialog rules", () => {
   const mobile = read("src/mobile.css");
   assert.match(mobile, /@media \(max-width: 820px\) \{/);
-  assert.match(mobile, /@media \(min-width: 621px\) and \(pointer: coarse\) \{\n  \.workspace \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+  assert.match(mobile, /@media \(min-width: 621px\) and \(pointer: coarse\) \{\n {2}\.workspace \{ grid-template-columns: minmax\(0, 1fr\); \}/);
   assert.match(mobile, /\.sidebar\.is-open \{ transform: translateX\(0\); visibility: visible; \}/);
-  assert.match(mobile, /@media \(max-width: 620px\) \{\n  html \{ height: auto; min-height: 100%; overflow: visible; \}[\s\S]*\.workspace \{ display: flex; height: auto;/);
+  assert.match(mobile, /@media \(max-width: 620px\) \{\n {2}html \{ height: auto; min-height: 100%; overflow: visible; \}[\s\S]*\.workspace \{ display: flex; height: auto;/);
   assert.match(mobile, /@media \(max-width: 620px\), \(hover: none\) and \(pointer: coarse\) \{\s*dialog\.image-edit-dialog, dialog\.svg-import-dialog, dialog\.image-layer-dialog \{[\s\S]*?height: 100dvh;/);
 });
 

@@ -507,7 +507,7 @@ test("editor preview matches the machine plan: engrave shows outlines, fill laye
   for (const operation of ["engrave", "cut", "fill"]) {
     const layer = { ...DEFAULT_LAYER, color: "#123456", operation };
     const elements = [
-      { id: "p", type: "path", xMm: 1, yMm: 1, widthMm: 8, heightMm: 8, pathData: "M0 0L8 0L8 8Z", layerId: layer.id, layerId: layer.id },
+      { id: "p", type: "path", xMm: 1, yMm: 1, widthMm: 8, heightMm: 8, pathData: "M0 0L8 0L8 8Z", layerId: layer.id },
       { id: "t", type: "text", text: "A", fontFamily: "sans-serif", xMm: 2, yMm: 15, fontSizeMm: 5, layerId: layer.id }
     ];
     const svg = renderSvg({ widthMm: 20, heightMm: 20, layers: [layer], elements });

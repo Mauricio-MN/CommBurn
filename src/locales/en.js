@@ -483,8 +483,6 @@ export default Object.freeze({
       savedBadge: "Saved",
       saveTooltip: "Save the editable project to its file (Ctrl+S)",
       saveButton: "Save",
-      projectName: "Project name",
-      editProjectName: "Edit project name",
       shortcuts: "Shortcuts",
       shortcutsTooltip: "View keyboard shortcuts.",
       snap: "Snap",
@@ -502,7 +500,6 @@ export default Object.freeze({
       stageBackgroundTooltip: "Workspace background colour (not exported)",
       checkerboard: "Checkerboard",
       checkerboardTooltip: "Show a gray-and-white transparency background aligned to the metric grid.",
-      noSelection: "No object selected",
       selectionOne: "Selected: {id}",
       selectionCount: { one: "{count} object selected", other: "{count} objects selected" },
       activeTool: "{tool} · {key}"
