@@ -1,4 +1,4 @@
-import { createDocument, jobStartSettings, machineFrame, planGrblJob, planToDocumentSpace } from "./core/document.js";
+import { createDocument, jobStartSettings, machineFrame, planGrblJob } from "./core/document.js";
 
 import { createI18n } from "./core/i18n.js";
 
@@ -13,7 +13,7 @@ import { PathEditor } from "./ui/path-editor.js";
 import { loadDesktopPlugins } from "./ui/plugins.js";
 import { createNativeMachineApi, isNativeApp } from "./machine/native-machine.js";
 import { availableJogAxes, machineAreaFromSettings } from "./machine/grbl.js";
-import { estimateJobTime, usableMotionSettings } from "./machine/job-time.js";
+import { usableMotionSettings } from "./machine/job-time.js";
 import { translateDom } from "./ui/dom-i18n.js";
 import { ZOOM_DEFAULT } from "./ui/zoom.js";
 import {
@@ -24,16 +24,8 @@ import {
 import enCatalog from "./locales/en.js";
 import ptBrCatalog from "./locales/pt-BR.js";
 
-import {
-  createMachinePlayback,
-  createMachineTrack,
-  formatOperationTimeEstimates,
-  getMachinePlaybackSegments,
-  groupMachinePreviewPaths,
-  locateMachinePosition,
-  setPlaybackRapidMmPerMinute
-} from "./ui/machine-preview.js";
-import { createPresentationSimulationDocument } from "./ui/presentation.js";
+import { setPlaybackRapidMmPerMinute } from "./ui/machine-preview.js";
+
 import { createEditorUtils } from "./ui/editor-utils.js";
 import { createDocumentControls } from "./ui/document-controls.js";
 import { createStage } from "./ui/stage.js";
@@ -49,6 +41,7 @@ import { createDocumentTabs } from "./ui/document-tabs.js";
 import { createLayersController } from "./ui/layers-controller.js";
 import { createEditorWiring } from "./ui/editor-wiring.js";
 import { createJobMarkers } from "./ui/job-markers.js";
+import { createMachineSimulationView } from "./ui/machine-simulation-view.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -708,19 +701,6 @@ async function controlMachineJob(action) {
   }
 }
 
-byId("machine-timeline-play").addEventListener("click", toggleTimelinePlayback);
-byId("machine-timeline-scrub").addEventListener("input", (event) => {
-  stopTimelinePlayback();
-  setTimelinePosition(Number(event.target.value));
-});
-byId("machine-preview-dialog").addEventListener("close", stopTimelinePlayback);
-byId("machine-timeline-live").addEventListener("click", () => {
-  stopTimelinePlayback();
-  machineSimulationFollowing = true;
-  if (!prepareMachineSimulationCanvases()) return;
-  drawMachineSimulationTo(machineSimulationLiveLines);
-  renderMachineSimulationView();
-});
 for (const button of machineJobControlButtons) {
   button.addEventListener("click", () => controlMachineJob(button.dataset.machineJobControl));
 }
@@ -852,380 +832,52 @@ function createMachinePlan({ allowDefaultSmax = false, documentModel = readDocum
   });
 }
 
-function updateMachinePreviewStats(plan) {
-  const stats = plan.stats;
-  byId("machine-preview-stats").textContent =
-    `${stats.workPathCount} trajetórias de trabalho · ${stats.rapidMoveCount} saltos rápidos · `
-    + `${stats.workDistanceMm.toFixed(1)} mm de trabalho · ${stats.travelDistanceMm.toFixed(1)} mm de deslocamento conhecido`;
-  byId("machine-preview-time").textContent =
-    formatOperationTimeEstimates(estimateJobTime(plan, controllerMotionSettings), i18n.t.bind(i18n));
-  byId("machine-preview-code").textContent = plan.gcode;
-}
-
-function drawMachinePreview(machinePlan, documentModel = readDocument()) {
-  const plan = planToDocumentSpace(documentModel, machinePlan);
-  const svg = byId("machine-path-preview");
-  svg.setAttribute("viewBox", `0 0 ${documentModel.widthMm} ${documentModel.heightMm}`);
-  svg.style.aspectRatio = `${documentModel.widthMm} / ${documentModel.heightMm}`;
-  svg.replaceChildren();
-  const layersById = new Map(documentModel.layers.map((layer) => [layer.id, layer]));
-  const rasterPaths = plan.paths.filter((path) => path.segmentPowerFractions);
-  const intensityBuckets = new Map();
-  for (const rasterPath of rasterPaths) {
-    const layer = layersById.get(rasterPath.layerId);
-    rasterPath.segmentPowerFractions.forEach((fraction, index) => {
-      if (fraction <= 0) return;
-      const key = `${layer.id}|${fraction}`;
-      if (!intensityBuckets.has(key)) intensityBuckets.set(key, { layer, fraction, d: [] });
-      const [a, b] = [rasterPath.points[index], rasterPath.points[index + 1]];
-      intensityBuckets.get(key).d.push(`M${a.xMm} ${a.yMm}L${b.xMm} ${b.yMm}`);
-    });
-  }
-  for (const { layer, fraction, d } of intensityBuckets.values()) {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", d.join(""));
-    path.setAttribute("fill", "none");
-    path.setAttribute("stroke", layer.color);
-    path.setAttribute("stroke-opacity", String(Math.max(0.05, fraction)));
-    path.setAttribute("stroke-width", String(Math.max(0.05, layer.fillSpacingMm)));
-    const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
-    title.textContent = `Intensidade do laser: ${Math.round(fraction * 100)}% · ${layer.name}`;
-    path.append(title);
-    svg.append(path);
-  }
-  for (const plannedPath of groupMachinePreviewPaths(plan.paths.filter((path) => !path.segmentPowerFractions))) {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", plannedPath.pathData);
-    path.setAttribute("fill", "none");
-    path.setAttribute("stroke", plannedPath.kind === "travel" ? "#8994a4" : layersById.get(plannedPath.layerId).color);
-    path.setAttribute("stroke-width", plannedPath.kind === "travel" ? "0.35" : "0.6");
-    path.setAttribute("vector-effect", "non-scaling-stroke");
-    if (plannedPath.kind === "travel") path.setAttribute("stroke-dasharray", "3 2");
-    const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
-    title.textContent = plannedPath.kind === "travel"
-      ? "Deslocamento rápido entre trajetórias; laser desligado"
-      : `Trajetórias de trabalho · ${layersById.get(plannedPath.layerId).name}`;
-    path.append(title);
-    svg.append(path);
-  }
-  updateMachinePreviewStats(machinePlan);
-}
-
-function machineSimulationCanvasDimensions() {
-  const visual = byId("machine-simulation-visual");
-  const rect = visual.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return null;
-  const pixelRatio = window.devicePixelRatio || 1;
-  return {
-    width: rect.width,
-    height: rect.height,
-    pixelRatio,
-    pixelWidth: Math.max(1, Math.round(rect.width * pixelRatio)),
-    pixelHeight: Math.max(1, Math.round(rect.height * pixelRatio))
-  };
-}
-
-function prepareMachineSimulationCanvases() {
-  const dimensions = machineSimulationCanvasDimensions();
-  if (!dimensions) return false;
-  const resized = !machineSimulationCanvasSize
-    || dimensions.pixelWidth !== machineSimulationCanvasSize.pixelWidth
-    || dimensions.pixelHeight !== machineSimulationCanvasSize.pixelHeight;
-  if (!resized) return true;
-
-  machineSimulationCanvasSize = dimensions;
-  for (const id of ["machine-simulation-plan", "machine-simulation-playback"]) {
-    const canvas = byId(id);
-    canvas.width = dimensions.pixelWidth;
-    canvas.height = dimensions.pixelHeight;
-  }
-  drawMachineSimulationPlan();
-  machineSimulationCompletedLines = 0;
-  return true;
-}
-
-function setupMachineSimulationContext(canvas, { clear = true } = {}) {
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("O navegador não disponibilizou o canvas da simulação visual.");
-  const dimensions = machineSimulationCanvasSize;
-  context.setTransform(dimensions.pixelRatio, 0, 0, dimensions.pixelRatio, 0, 0);
-  if (clear) context.clearRect(0, 0, dimensions.width, dimensions.height);
-  const documentModel = machineSimulationDocument;
-  const scale = Math.min(
-    (dimensions.width - 24) / documentModel.widthMm,
-    (dimensions.height - 24) / documentModel.heightMm
-  );
-  const offsetX = (dimensions.width - documentModel.widthMm * scale) / 2;
-  const offsetY = (dimensions.height - documentModel.heightMm * scale) / 2;
-  context.save();
-  context.translate(offsetX, offsetY);
-  context.scale(scale, scale);
-  context.lineCap = "round";
-  context.lineJoin = "round";
-  return { context, scale };
-}
-
-function drawMachineSimulationPlan() {
-  const canvas = byId("machine-simulation-plan");
-  const { context, scale } = setupMachineSimulationContext(canvas);
-  const { widthMm, heightMm } = machineSimulationDocument;
-  context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, widthMm, heightMm);
-  context.beginPath();
-  context.strokeStyle = "#cbd5e1";
-  context.lineWidth = 0.6 / scale;
-  context.rect(0, 0, widthMm, heightMm);
-  context.stroke();
-
-  context.beginPath();
-  context.strokeStyle = "#b8c4d4";
-  context.lineWidth = 0.55 / scale;
-  context.setLineDash([]);
-  for (const path of machineSimulationPlan.paths) {
-    if (path.kind !== "work") continue;
-    context.moveTo(path.points[0].xMm, path.points[0].yMm);
-    for (const point of path.points.slice(1)) context.lineTo(point.xMm, point.yMm);
-  }
-  context.stroke();
-
-  context.beginPath();
-  context.strokeStyle = "#8793a3";
-  context.lineWidth = 0.4 / scale;
-  context.setLineDash([3 / scale, 2 / scale]);
-  for (const path of machineSimulationPlan.paths) {
-    if (path.kind !== "travel") continue;
-    context.moveTo(path.points[0].xMm, path.points[0].yMm);
-    for (const point of path.points.slice(1)) context.lineTo(point.xMm, point.yMm);
-  }
-  context.stroke();
-  context.setLineDash([]);
-  context.restore();
-}
-
-function drawMachineSimulationSegments(segments) {
-  if (segments.length === 0) return;
-  const canvas = byId("machine-simulation-playback");
-  const { context, scale } = setupMachineSimulationContext(canvas, { clear: false });
-  const layersById = new Map(machineSimulationDocument.layers.map((layer) => [layer.id, layer]));
-  for (const kind of ["work", "travel"]) {
-    const grouped = new Map();
-    for (const segment of segments) {
-      if (segment.kind !== kind) continue;
-      if (segment.fraction === 0) continue;
-      const color = kind === "travel" ? "#626f80" : layersById.get(segment.layerId).color;
-      const key = segment.fraction === undefined ? color : `${color}|${segment.fraction}|${layersById.get(segment.layerId).fillSpacingMm}`;
-      if (!grouped.has(key)) grouped.set(key, []);
-      grouped.get(key).push(segment);
-    }
-    for (const [key, paths] of grouped) {
-      const [color, fraction, spacing] = key.split("|");
-      context.beginPath();
-      context.strokeStyle = color;
-      context.globalAlpha = fraction === undefined ? 1 : Math.max(0.05, Number(fraction));
-      context.lineWidth = fraction === undefined ? (kind === "work" ? 1.4 : 0.9) / scale : Math.max(0.05, Number(spacing));
-      context.setLineDash(kind === "travel" ? [3 / scale, 2 / scale] : []);
-      for (const path of paths) {
-        context.moveTo(path.points[0].xMm, path.points[0].yMm);
-        context.lineTo(path.points.at(-1).xMm, path.points.at(-1).yMm);
-      }
-      context.stroke();
-      context.globalAlpha = 1;
-    }
-  }
-  context.setLineDash([]);
-  context.restore();
-}
-
-// Draws the playback layer up to a line. Rewinding clears the layer and redraws from the start.
-function drawMachineSimulationTo(target) {
-  const lines = Math.max(0, Math.min(target, machineSimulationTotal));
-  if (lines < machineSimulationCompletedLines) {
-    byId("machine-simulation-playback").width = machineSimulationCanvasSize.pixelWidth;
-    byId("machine-simulation-playback").height = machineSimulationCanvasSize.pixelHeight;
-    machineSimulationCompletedLines = 0;
-  }
-  const segments = getMachinePlaybackSegments(
-    machineSimulationPlayback,
-    machineSimulationCompletedLines,
-    lines
-  );
-  drawMachineSimulationSegments(segments);
-  machineSimulationCompletedLines = lines;
-}
-
-// Live job progress: the view follows it unless the operator is reviewing earlier commands.
-// Acknowledged lines run ahead of motion, so when the head position is known the drawing stops at the head.
-function renderMachineSimulationProgress(completed, total, state, position = null) {
-  if (!machineSimulationPlan) return;
-  machineSimulationTotal = Math.max(0, total);
-  machineSimulationState = state;
-  machineSimulationLiveLines = Math.max(0, Math.min(completed, machineSimulationTotal));
-  if (position && state !== "complete" && machineSimulationTrack.length > 0) {
-    const match = locateMachinePosition(machineSimulationTrack, position, machineSimulationCursor);
-    if (match) {
-      machineSimulationCursor = match.index;
-      machineSimulationMatchedLine = Math.max(machineSimulationMatchedLine, match.line);
-    }
-    machineSimulationLiveLines = Math.min(machineSimulationLiveLines, machineSimulationMatchedLine);
-  }
-  const previousLines = machineSimulationCompletedLines;
-  if (!prepareMachineSimulationCanvases()) return;
-  if (machineSimulationFollowing) drawMachineSimulationTo(machineSimulationLiveLines);
-  else if (machineSimulationCompletedLines !== previousLines) drawMachineSimulationTo(previousLines);
-  renderMachineSimulationView();
-}
-
-function renderMachineSimulationView() {
-  const completedLines = Math.floor(machineSimulationCompletedLines);
-  const percent = machineSimulationTotal > 0 ? Math.floor(completedLines / machineSimulationTotal * 100) : 0;
-  const progress = byId("machine-simulation-progress");
-  progress.max = Math.max(1, machineSimulationTotal);
-  progress.value = completedLines;
-  const scrub = byId("machine-timeline-scrub");
-  scrub.max = String(Math.max(1, machineSimulationTotal));
-  scrub.value = String(completedLines);
-  byId("machine-timeline-live").hidden = !machineSimulationLive || machineSimulationFollowing;
-  let statusKey;
-  if (machineSimulationLive && !machineSimulationFollowing) {
-    statusKey = "ui.dialogs.reviewStatus";
-  } else if (machineSimulationState === "paused") {
-    statusKey = "ui.dialogs.pausedStatus";
-  } else if (!machineSimulationSimulated) {
-    statusKey = "ui.dialogs.jobProgressStatus";
-  } else if (machineSimulationState === "complete") {
-    statusKey = "ui.dialogs.simulationCompleteStatus";
-  } else if (machineSimulationState === "stopped") {
-    statusKey = "ui.dialogs.simulationStoppedStatus";
-  } else {
-    statusKey = "ui.dialogs.simulationProgressStatus";
-  }
-  byId("machine-simulation-status").textContent = i18n.t(statusKey, {
-    completed: completedLines,
-    total: machineSimulationTotal,
-    percent,
-    live: Math.floor(machineSimulationLiveLines)
-  });
-}
-
-function showMachineSimulation(machinePlan, documentModel, totalLines, { live = false, simulated = true } = {}) {
-  const plan = planToDocumentSpace(documentModel, machinePlan);
-  machineSimulationPlan = plan;
-  machineSimulationDocument = documentModel;
-  machineSimulationPlayback = createMachinePlayback(plan).entries;
-  // Relative jobs are anchored to the head, not to the controller's work-coordinate zero.
-  machineSimulationTrack = machinePlan.gcode.split(/\r?\n/).includes("G91") ? [] : createMachineTrack(machinePlan);
-  machineSimulationCursor = 0;
-  machineSimulationMatchedLine = 0;
-  machineSimulationCompletedLines = 0;
-  machineSimulationCanvasSize = null;
-  machineSimulationLive = live;
-  machineSimulationSimulated = simulated;
-  machineSimulationFollowing = true;
-  const dialog = byId("machine-preview-dialog");
-  byId("machine-preview-title").textContent = i18n.t(simulated ? "ui.dialogs.machineSimulationTitle" : "ui.dialogs.machineJobTitle");
-  byId("machine-preview-description").textContent = i18n.t(simulated ? "ui.dialogs.machineSimulationDescription" : "ui.dialogs.machineJobDescription");
-  byId("machine-simulation-panel").hidden = false;
-  byId("machine-timeline").hidden = !live;
-  byId("machine-simulation-job-controls").hidden = !live;
-  stopTimelinePlayback();
-  byId("machine-path-preview").toggleAttribute("hidden", true);
-  updateMachinePreviewStats(machinePlan);
-  if (!dialog.open) dialog.showModal();
-  renderMachineSimulationProgress(0, totalLines, "running");
-}
-
-let timelineTimer = null;
-const TIMELINE_PLAYBACK_MS = 6000;
-
-function stopTimelinePlayback() {
-  clearInterval(timelineTimer);
-  timelineTimer = null;
-  byId("machine-timeline-play").textContent = i18n.t("ui.dialogs.timelinePlay");
-}
-
-function setTimelinePosition(value) {
-  if (!prepareMachineSimulationCanvases()) return;
-  machineSimulationFollowing = false;
-  drawMachineSimulationTo(value);
-  renderMachineSimulationView();
-}
-
-function toggleTimelinePlayback() {
-  if (timelineTimer) return stopTimelinePlayback();
-  const scrub = byId("machine-timeline-scrub");
-  const total = Number(scrub.max);
-  let startLine = Number(scrub.value);
-  if (startLine >= total) {
-    startLine = 0;
-    setTimelinePosition(0);
-  }
-  const timing = createMachinePlayback(machineSimulationPlan).timing;
-  // The whole job plays in a fixed time; feed only changes how long each part of the path takes within it.
-  const startFraction = timing.totalSeconds > 0 ? timing.secondsAtLine(startLine) / timing.totalSeconds : 0;
-  const startedAt = performance.now();
-  byId("machine-timeline-play").textContent = i18n.t("ui.dialogs.timelinePause");
-  timelineTimer = setInterval(() => {
-    const progress = Math.min(1, startFraction + (performance.now() - startedAt) / TIMELINE_PLAYBACK_MS);
-    const next = progress >= 1 ? total : Math.min(total, timing.lineAtSeconds(progress * timing.totalSeconds));
-    setTimelinePosition(next);
-    if (next >= total) stopTimelinePlayback();
-  }, 25);
-}
-
-function showTimelinePreview(plan, documentModel) {
-  const total = createMachinePlayback(plan).totalLines;
-  showMachineSimulation(plan, documentModel, total);
-  const scrub = byId("machine-timeline-scrub");
-  scrub.max = String(Math.max(1, total));
-  byId("machine-timeline").hidden = false;
-  byId("machine-preview-title").textContent = i18n.t("ui.dialogs.machinePreview");
-  byId("machine-preview-description").textContent = i18n.t("ui.dialogs.machinePreviewDescription");
-  stopTimelinePlayback();
-  setTimelinePosition(total);
-}
-
-async function showMachinePreview() {
-  if (machineBusy) {
-    if (!machineSimulationLive || !machineSimulationPlan) {
-      showNotice(i18n.t("ui.machine.liveViewUnavailable"));
-      return;
-    }
-    const dialog = byId("machine-preview-dialog");
-    if (!dialog.open) dialog.showModal();
-    const previousLines = machineSimulationCompletedLines;
-    if (prepareMachineSimulationCanvases()) {
-      drawMachineSimulationTo(machineSimulationFollowing ? machineSimulationLiveLines : previousLines);
-      renderMachineSimulationView();
-    }
-    return;
-  }
-  try {
-    await prepareRasters();
-    const referenceDocument = readDocument();
-    const documentModel = presentationActive
-      ? createPresentationSimulationDocument(referenceDocument)
-      : referenceDocument;
-    const plan = presentationActive
-      ? planGrblJob(documentModel, { maxSpindleSpeed: SIMULATOR_MAX_SPINDLE_SPEED })
-      : createMachinePlan({ allowDefaultSmax: true, documentModel });
-    drawMachinePreview(plan, documentModel);
-    if (!presentationActive) {
-      showTimelinePreview(plan, documentModel);
-      return;
-    }
-    byId("machine-timeline").hidden = true;
-    byId("machine-preview-title").textContent = i18n.t("ui.dialogs.machinePreview");
-    byId("machine-preview-description").textContent = i18n.t("ui.dialogs.machinePreviewDescription");
-    byId("machine-simulation-panel").hidden = true;
-    byId("machine-path-preview").toggleAttribute("hidden", false);
-    byId("machine-preview-dialog").showModal();
-  } catch (error) {
-    showNotice(error instanceof FieldValidationError
-      ? error
-      : i18n.t("ui.dialogs.machinePreviewFailure", { error: formatError(error) }));
-  }
-}
-
+const machineSimulationView = createMachineSimulationView({
+  get FieldValidationError() { return FieldValidationError; },
+  get SIMULATOR_MAX_SPINDLE_SPEED() { return SIMULATOR_MAX_SPINDLE_SPEED; },
+  get byId() { return byId; },
+  get controllerMotionSettings() { return controllerMotionSettings; },
+  set controllerMotionSettings(value) { controllerMotionSettings = value; },
+  get createMachinePlan() { return createMachinePlan; },
+  get formatError() { return formatError; },
+  get i18n() { return i18n; },
+  get machineBusy() { return machineBusy; },
+  set machineBusy(value) { machineBusy = value; },
+  get machineSimulationCanvasSize() { return machineSimulationCanvasSize; },
+  set machineSimulationCanvasSize(value) { machineSimulationCanvasSize = value; },
+  get machineSimulationCompletedLines() { return machineSimulationCompletedLines; },
+  set machineSimulationCompletedLines(value) { machineSimulationCompletedLines = value; },
+  get machineSimulationCursor() { return machineSimulationCursor; },
+  set machineSimulationCursor(value) { machineSimulationCursor = value; },
+  get machineSimulationDocument() { return machineSimulationDocument; },
+  set machineSimulationDocument(value) { machineSimulationDocument = value; },
+  get machineSimulationFollowing() { return machineSimulationFollowing; },
+  set machineSimulationFollowing(value) { machineSimulationFollowing = value; },
+  get machineSimulationLive() { return machineSimulationLive; },
+  set machineSimulationLive(value) { machineSimulationLive = value; },
+  get machineSimulationLiveLines() { return machineSimulationLiveLines; },
+  set machineSimulationLiveLines(value) { machineSimulationLiveLines = value; },
+  get machineSimulationMatchedLine() { return machineSimulationMatchedLine; },
+  set machineSimulationMatchedLine(value) { machineSimulationMatchedLine = value; },
+  get machineSimulationPlan() { return machineSimulationPlan; },
+  set machineSimulationPlan(value) { machineSimulationPlan = value; },
+  get machineSimulationPlayback() { return machineSimulationPlayback; },
+  set machineSimulationPlayback(value) { machineSimulationPlayback = value; },
+  get machineSimulationSimulated() { return machineSimulationSimulated; },
+  set machineSimulationSimulated(value) { machineSimulationSimulated = value; },
+  get machineSimulationState() { return machineSimulationState; },
+  set machineSimulationState(value) { machineSimulationState = value; },
+  get machineSimulationTotal() { return machineSimulationTotal; },
+  set machineSimulationTotal(value) { machineSimulationTotal = value; },
+  get machineSimulationTrack() { return machineSimulationTrack; },
+  set machineSimulationTrack(value) { machineSimulationTrack = value; },
+  get prepareRasters() { return prepareRasters; },
+  get presentationActive() { return presentationActive; },
+  set presentationActive(value) { presentationActive = value; },
+  get readDocument() { return readDocument; },
+  get showNotice() { return showNotice; }
+});
+const { renderMachineSimulationProgress, showMachineSimulation, showMachinePreview } = machineSimulationView;
 const presentationController = createPresentationController({
   get SIMULATOR_MAX_SPINDLE_SPEED() { return SIMULATOR_MAX_SPINDLE_SPEED; },
   get activeLayerId() { return activeLayerId; },
