@@ -1052,8 +1052,18 @@ export const START_FROM_MODES = Object.freeze(["absolute", "objects"]);
 export const START_ANCHORS = Object.freeze([...ORIGIN_POINTS]);
 // "absolute" starts at the machine origin; "head" puts the chosen drawing anchor under the current laser position.
 export function jobStartSettings(mode, anchor = "top-left") {
+    // Unknown modes are rejected, never reinterpreted: silently treating any
+    // non-"absolute" value as "objects" would move the job start without the
+    // user asking. "head" (UI wording) and "objects" (planner wording) are
+    // the two known spellings of starting from the current head position.
     if (mode === "absolute")
         return { startFrom: "absolute", startAnchor: "top-left" };
+    if (mode !== "head" && mode !== "objects") {
+        throw new CommBurnRangeError("grbl.invalidStartFrom", { startFrom: mode }, { message: `Unsupported start mode: ${mode}` });
+    }
+    if (!START_ANCHORS.includes(anchor)) {
+        throw new CommBurnRangeError("grbl.invalidStartAnchor", { anchor }, { message: `Unsupported start anchor: ${anchor}` });
+    }
     return { startFrom: "objects", startAnchor: anchor };
 }
 export const WORK_COORDINATE_SYSTEMS = Object.freeze(["G54", "G55", "G56", "G57", "G58", "G59"]);

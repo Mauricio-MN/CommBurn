@@ -27,6 +27,10 @@ A conversão v2→v3 apenas avança a versão. Textos antigos não têm `fontWei
 
 A conversão v3→v4 apenas avança a versão: algoritmos existentes mantêm seus valores e comportamento. A fixture v3 está em `tests/fixtures/project-v3.json`.
 
+## Tolerâncias por versão e diálogo de correção
+
+O registro `PROJECT_VERSION_TOLERANCES` em `src/core/project-conversions.js` declara o que cada versão publicada tolera que a atual não tolera (v1 sem `units`, v2 sem peso/estilo de texto, v3 sem algoritmos de padrão). `inspectProjectSource` lista as correções conhecidas, uma por passo de versão, sem carregar nada; a UI mostra essas correções num diálogo e só carrega após o usuário aceitar — cancelar não altera o documento atual nem o arquivo. Arquivo na versão atual não tem correções e abre como sempre. Desvio fora do registro não é tolerado: unidade declarada diferente de `mm`, por exemplo, é recusada em qualquer versão em vez de reinterpretada, assim como versões futuras. Nova tolerância só entra com a versão que a introduziu, sua conversão e sua entrada no registro.
+
 ## TABUS
 
 - **TABU:** alterar, remover, renomear ou reinterpretar campos/valores persistidos sem incrementar a versão do formato e escrever uma conversão explícita de cada versão anterior.

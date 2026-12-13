@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createDocument } from "../src/core/document.js";
-import { parseProject, serializeProject } from "../src/core/project.js";
-import { convertProjectEnvelope, CURRENT_PROJECT_VERSION } from "../src/core/project-conversions.js";
+import { inspectProjectSource, parseProject, serializeProject } from "../src/core/project.js";
+import { convertProjectEnvelope, CURRENT_PROJECT_VERSION, inspectProjectCorrections } from "../src/core/project-conversions.js";
 import { renderSvg } from "../src/core/document.js";
 
 test("editable projects round-trip document dimensions, origin, layers, and objects", () => {
@@ -107,4 +107,27 @@ test("editable project loading rejects malformed, unknown, and invalid documents
     document: { widthMm: 0 }
   })), /greater than zero/);
   assert.throws(() => parseProject(null), /must be a JSON string/);
+});
+
+test("known per-version tolerances are listed as corrections before loading", async () => {
+  const legacySource = await readFile(new URL("./fixtures/project-v1.json", import.meta.url), "utf8");
+  const inspected = inspectProjectSource(legacySource);
+  assert.equal(inspected.version, 1);
+  assert.deepEqual(inspected.corrections.map(({ fromVersion, toVersion }) => [fromVersion, toVersion]),
+    [[1, 2], [2, 3], [3, 4]]);
+  assert.ok(inspected.corrections.every(({ code }) => code.startsWith("project.correction.")));
+
+  const current = serializeProject(createDocument({ widthMm: 60, heightMm: 30 }));
+  assert.deepEqual(inspectProjectSource(current), { version: CURRENT_PROJECT_VERSION, corrections: [] });
+});
+
+test("declared non-millimetre units are not a known tolerance of any version", () => {
+  for (const version of [1, 2, 3, 4]) {
+    assert.throws(() => inspectProjectCorrections({
+      format: "commburn-project", version, units: "inch", document: {}
+    }), { code: "project.unsupportedFormat" });
+    assert.throws(() => convertProjectEnvelope({
+      format: "commburn-project", version, units: "inch", document: {}
+    }), { code: "project.unsupportedFormat" });
+  }
 });

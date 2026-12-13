@@ -363,6 +363,9 @@ export default Object.freeze({
     dialogs: {
       closeImageEditor: "Close image editor",
       editImage: "Edit image",
+      projectCorrectionTitle: "Correct older-version project?",
+      projectCorrectionBody: "This project uses format version {version}. To open it without losing anything, CommBurn would apply these known corrections for that version. The original file is not changed; the correction applies to this opening and the next save.",
+      projectCorrectionApply: "Apply corrections and open",
       imageLayerTitle: "Layer already has vectors",
       imageLayerBody: "Images can only be imported into an empty layer or a layer that holds only images. Import the image into a new layer?",
       imageLayerNew: "Import into new layer",
@@ -566,6 +569,8 @@ export default Object.freeze({
       unsupportedRasterPattern: "The fill pattern is not supported for raster image {id}.",
       resetNotConfirmed: "Controller reset was not confirmed. Check the machine and disconnect before starting another job.",
       invalidLaserPowerMode: "Unsupported laser power mode: {mode}.",
+      invalidStartFrom: "Unsupported start mode: {startFrom}.",
+      invalidStartAnchor: "Unsupported start anchor: {anchor}.",
       laserModeRequired: "Dynamic power requires the controller to report $32=1. Check its configuration or select M3.",
       laserModeQueryFailed: "Could not verify controller laser mode ($32): {details}",
       invalidRaster: "The raster image is invalid for engraving.",
@@ -612,7 +617,12 @@ export default Object.freeze({
       tooLarge: "The exported project exceeds the {maxBytes}-byte limit.",
       invalidSource: "Project source must be a JSON string.",
       invalidJson: "Project file does not contain valid JSON.",
-      unsupportedFormat: "Unknown CommBurn project format or unsupported version {version}."
+      unsupportedFormat: "Unknown CommBurn project format or unsupported version {version}.",
+      correction: {
+        unitsMm: "Version {fromVersion} → {toVersion}: the file declares no units; coordinates will be read as millimetres, as they were in that version.",
+        textStyleNormal: "Version {fromVersion} → {toVersion}: text without font weight/style will read as normal, without changing its appearance.",
+        patternFillAlgorithms: "Version {fromVersion} → {toVersion}: existing fill algorithms keep their meaning; pattern fills become available."
+      }
     }
   }
 });

@@ -581,6 +581,10 @@ test("machine zero sits on the chosen edge and the bed always maps to [0, W] x [
 test("the start choice maps to one job mode and the head marker sits on the chosen point for every machine corner", () => {
   assert.deepEqual(jobStartSettings("absolute"), { startFrom: "absolute", startAnchor: "top-left" });
   assert.deepEqual(jobStartSettings("head", "center"), { startFrom: "objects", startAnchor: "center" });
+  assert.deepEqual(jobStartSettings("objects", "bottom-right"), { startFrom: "objects", startAnchor: "bottom-right" });
+  assert.throws(() => jobStartSettings("relative"), { code: "grbl.invalidStartFrom" });
+  assert.throws(() => jobStartSettings(""), { code: "grbl.invalidStartFrom" });
+  assert.throws(() => jobStartSettings("head", "middle"), { code: "grbl.invalidStartAnchor" });
   const base = {
     widthMm: 100, heightMm: 80,
     layers: [{ ...DEFAULT_LAYER, id: "l" }],

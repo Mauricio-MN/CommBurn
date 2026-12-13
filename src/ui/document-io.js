@@ -4,7 +4,7 @@ import { createDocument, renderSvg } from "../core/document.js";
 import { fitImportedToTable, importSvgTree, nextImportIdPrefix, validateSvgSource } from "../core/svg-import.js";
 import { missingFontNoticeText } from "../font-availability.js";
 import { moveImagesToLayer } from "../core/image-layers.js";
-import { parseProject, serializeProject } from "../core/project.js";
+import { inspectProjectSource, parseProject, serializeProject } from "../core/project.js";
 
 export function createDocumentIo(ctx) {
   function addText() {
@@ -174,7 +174,24 @@ export function createDocumentIo(ctx) {
     if (file.size === 0 || file.size > 50 * 1024 * 1024) {
       throw new RangeError("O projeto deve ter entre 1 byte e 50 MB.");
     }
-    const imported = parseProject(await file.text());
+    const source = await file.text();
+    // Older format versions are never corrected silently: known per-version
+    // tolerances go through a correction dialog first, and cancelling
+    // leaves the current document untouched.
+    const { version, corrections } = inspectProjectSource(source);
+    if (corrections.length > 0) {
+      ctx.byId("project-correction-body").textContent = ctx.i18n.t("ui.dialogs.projectCorrectionBody", { version });
+      ctx.byId("project-correction-list").textContent = corrections
+        .map((correction) => ctx.i18n.t(correction.code, correction))
+        .join(" ");
+      const dialog = ctx.byId("project-correction-dialog");
+      const accepted = await new Promise((resolve) => {
+        dialog.addEventListener("close", () => resolve(dialog.returnValue === "apply"), { once: true });
+        dialog.showModal();
+      });
+      if (!accepted) return;
+    }
+    const imported = parseProject(source);
     ctx.projectNameInput.value = file.name.replace(/(?:\.commburn)?\.json$/i, "") || ctx.i18n.t("app.unsavedProject");
     ctx.projectNameIsUserValue = true;
     ctx.currentDocument = imported;

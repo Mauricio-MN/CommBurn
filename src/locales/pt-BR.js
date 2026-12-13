@@ -363,6 +363,9 @@ export default Object.freeze({
     dialogs: {
       closeImageEditor: "Fechar editor de imagem",
       editImage: "Editar imagem",
+      projectCorrectionTitle: "Corrigir projeto de versão anterior?",
+      projectCorrectionBody: "Este projeto é da versão {version} do formato. Para abrir sem perder nada, o CommBurn aplicaria estas correções conhecidas daquela versão. O arquivo original não é alterado; a correção vale para esta abertura e para o próximo salvamento.",
+      projectCorrectionApply: "Aplicar correções e abrir",
       imageLayerTitle: "A camada já tem vetores",
       imageLayerBody: "Imagens só podem ser importadas em uma camada vazia ou que contenha apenas imagens. Deseja importar a imagem em uma nova camada?",
       imageLayerNew: "Importar em nova camada",
@@ -566,6 +569,8 @@ export default Object.freeze({
       unsupportedRasterPattern: "O padrão de preenchimento não é compatível com a imagem raster {id}.",
       resetNotConfirmed: "O reset da controladora não foi confirmado. Verifique a máquina e desconecte antes de iniciar outro trabalho.",
       invalidLaserPowerMode: "Modo de potência do laser não suportado: {mode}.",
+      invalidStartFrom: "Posição inicial não suportada: {startFrom}.",
+      invalidStartAnchor: "Ponto do desenho sob a cabeça não suportado: {anchor}.",
       laserModeRequired: "Potência dinâmica exige que a controladora informe $32=1. Confira a configuração ou selecione M3.",
       laserModeQueryFailed: "Não foi possível verificar o modo laser da controladora ($32): {details}",
       invalidRaster: "A imagem raster é inválida para gravação.",
@@ -612,7 +617,12 @@ export default Object.freeze({
       tooLarge: "O projeto exportado excede o limite de {maxBytes} bytes.",
       invalidSource: "A origem do projeto deve ser um texto JSON.",
       invalidJson: "O arquivo do projeto não contém JSON válido.",
-      unsupportedFormat: "O formato ou a versão {version} do projeto CommBurn não é compatível."
+      unsupportedFormat: "O formato ou a versão {version} do projeto CommBurn não é compatível.",
+      correction: {
+        unitsMm: "Versão {fromVersion} → {toVersion}: o arquivo não declara unidades; as coordenadas serão lidas como milímetros, como eram naquela versão.",
+        textStyleNormal: "Versão {fromVersion} → {toVersion}: textos sem peso/estilo de fonte serão lidos como normal, sem mudar a aparência.",
+        patternFillAlgorithms: "Versão {fromVersion} → {toVersion}: algoritmos de preenchimento existentes mantêm o significado; padrões vetoriais passam a ser aceitos."
+      }
     }
   }
 });

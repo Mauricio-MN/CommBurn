@@ -1,6 +1,6 @@
 import { createDocument } from "./document.js";
 import { CommBurnRangeError, CommBurnTypeError } from "./i18n.js";
-import { convertProjectEnvelope, CURRENT_PROJECT_VERSION, PROJECT_FORMAT } from "./project-conversions.js";
+import { convertProjectEnvelope, CURRENT_PROJECT_VERSION, inspectProjectCorrections, PROJECT_FORMAT } from "./project-conversions.js";
 const MAX_PROJECT_BYTES = 50 * 1024 * 1024;
 export function serializeProject(input) {
     const document = createDocument(input);
@@ -15,16 +15,25 @@ export function serializeProject(input) {
     }
     return source;
 }
-export function parseProject(source) {
+function parseEnvelope(source) {
     if (typeof source !== "string") {
         throw new CommBurnTypeError("project.invalidSource", {}, { message: "Project source must be a JSON string" });
     }
-    let project;
     try {
-        project = JSON.parse(source);
+        return JSON.parse(source);
     }
     catch (error) {
         throw new CommBurnTypeError("project.invalidJson", {}, { message: "Project file does not contain valid JSON", cause: error });
     }
-    return createDocument(convertProjectEnvelope(project).document);
+}
+// Known per-version corrections opening this source would apply, without
+// loading or changing anything. The UI shows them in a correction dialog
+// and only calls parseProject after the user accepts; an empty list means
+// a current-version file that opens exactly as before.
+export function inspectProjectSource(source) {
+    const project = parseEnvelope(source);
+    return { version: project.version, corrections: inspectProjectCorrections(project) };
+}
+export function parseProject(source) {
+    return createDocument(convertProjectEnvelope(parseEnvelope(source)).document);
 }

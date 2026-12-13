@@ -133,3 +133,30 @@ test("importSvgFile rejects wrong extension and oversized files", async () => {
     RangeError
   );
 });
+
+test("importProjectFile offers known corrections for older versions and honours cancel/apply", async () => {
+  const legacy = JSON.stringify({
+    format: "commburn-project",
+    version: 1,
+    document: { widthMm: 50, heightMm: 40, elements: [] }
+  });
+  const file = { name: "antigo.commburn.json", size: legacy.length, text: async () => legacy };
+
+  for (const [returnValue, expectedWidth] of [["cancel", 180], ["apply", 50]]) {
+    const { io, state, elements } = setup();
+    const dialog = elements.get("project-correction-dialog") ?? (() => {
+      const created = { id: "project-correction-dialog", returnValue: "", listeners: [] };
+      created.addEventListener = (type, listener) => created.listeners.push(listener);
+      created.showModal = () => {
+        created.returnValue = returnValue;
+        for (const listener of created.listeners) listener();
+      };
+      elements.set(created.id, created);
+      return created;
+    })();
+    await io.importProjectFile(file);
+    assert.equal(state.currentDocument.widthMm, expectedWidth, returnValue);
+    assert.match(elements.get("project-correction-list").textContent, /project\.correction\.unitsMm/);
+    assert.equal(dialog.returnValue, returnValue);
+  }
+});

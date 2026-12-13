@@ -356,6 +356,15 @@
         <button class="button button-primary" value="new-layer" type="submit" data-i18n="ui.dialogs.imageLayerNew">Importar em nova camada</button>
       </form>
     </dialog>
+    <dialog id="project-correction-dialog" aria-labelledby="project-correction-title">
+      <h2 id="project-correction-title" data-i18n="ui.dialogs.projectCorrectionTitle">Corrigir projeto de versão anterior?</h2>
+      <p id="project-correction-body" class="help-text"></p>
+      <p id="project-correction-list" class="help-text"></p>
+      <form method="dialog" class="preview-actions">
+        <button class="button button-secondary" value="cancel" type="submit" data-i18n="common.cancel">Cancelar</button>
+        <button class="button button-primary" value="apply" type="submit" data-i18n="ui.dialogs.projectCorrectionApply">Aplicar correções e abrir</button>
+      </form>
+    </dialog>
     <dialog id="machine-preview-dialog" class="machine-preview-dialog" aria-labelledby="machine-preview-title">
       <form method="dialog"><button class="dialog-close" aria-label="Fechar prévia" data-i18n-aria-label="ui.dialogs.closePreview">×</button></form>
       <h2 id="machine-preview-title" data-i18n="ui.dialogs.machinePreview">Prévia do processamento GRBL</h2>
