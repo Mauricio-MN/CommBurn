@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { declarationsFor, elementsById, fakeDomFromHtml, parseCssRules, parseElements } from "./helpers/structure.js";
+import { translateDom } from "../src/ui/dom-i18n.js";
 import { SHORTCUTS } from "../src/ui/shortcuts.js";
 import { DocumentHistory } from "../src/ui/history.js";
 import { TOOLS } from "../src/ui/toolbar.js";
@@ -8,7 +10,7 @@ import { loadDesktopPlugins } from "../src/ui/plugins.js";
 import { LayersPanel } from "../src/ui/layers-panel.js";
 import { getInspectorSections } from "../src/ui/inspector-state.js";
 import { createI18n } from "../src/core/i18n.js";
-import { planGrblJob } from "../src/core/document.js";
+import { createDocument, planGrblJob, renderSvg } from "../src/core/document.js";
 import {
   clearNumberFieldError,
   numberFieldErrorMessage,
@@ -83,18 +85,35 @@ test("presentation starts with an empty metric document and a safe unlocked demo
 });
 
 test("guided presentation drives real fields through typed and clicked sub-steps", () => {
-  assert.deepEqual(PRESENTATION_STEPS.map(({ key }) => key), [
-    "workspace", "text", "frame", "detail", "inspect", "preview", "simulate"
-  ]);
+  assert.deepEqual(
+    PRESENTATION_STEPS.map(({ key }) => key),
+    ["workspace", "text", "frame", "detail", "inspect", "preview", "simulate"]
+  );
   assert.equal(new Set(PRESENTATION_STEPS.map(({ key }) => key)).size, PRESENTATION_STEPS.length);
   const kinds = new Set(["type", "choose", "click", "simulate"]);
-  const indexHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const elements = parseElements(readFileSync(new URL("../index.html", import.meta.url), "utf8"));
+  const byId = elementsById(elements);
+  for (const step of PRESENTATION_STEPS) {
+    assert.ok(step.substeps.length > 0, `step ${step.key} must drive at least one control`);
+    for (const substep of step.substeps) {
+      assert.ok(kinds.has(substep.kind), `unknown substep kind ${substep.kind}`);
+      const targetId = substep.target.replace(/^#/, "");
+      assert.equal(byId.get(targetId)?.length, 1, `presentation target ${substep.target} must exist exactly once`);
+    }
+  }
   for (const catalog of [enCatalog, ptBrCatalog]) {
-    for (const kind of ["type", "choose", "click", "simulate"]) {
+    for (const kind of kinds) {
       assert.equal(typeof catalog.ui.presentation.substeps[kind], "string", `locale must define substeps.${kind}`);
     }
   }
-  assert.ok(indexHtml.includes('src="/mouse-cursor-presentation.svg"'));
+  const cursor = elements.find(
+    (element) => element.tag === "img" && element.attributes.src?.endsWith("mouse-cursor-presentation.svg")
+  );
+  assert.ok(cursor, "presentation cursor image must be in the page");
+  assert.ok(
+    existsSync(new URL("../mouse-cursor-presentation.svg", import.meta.url)),
+    "cursor asset must exist on disk"
+  );
 });
 
 test("numeric field validation distinguishes parse, bounds, and step errors", () => {
@@ -383,25 +402,41 @@ test("document history tracks unsaved edits and returns clean after undo to the 
   assert.equal(history.fileTarget, null);
 });
 
-test("sidebar notice log and layer submenu are wired in index.html and both locales", () => {
+test("sidebar notice log and layer submenu exist once and translate in both locales", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const byId = elementsById(parseElements(html));
   for (const id of ["notice-log-text", "copy-notice", "context-layer-list"]) {
-    assert.match(html, new RegExp(`id="${id}"`));
+    assert.equal(byId.get(id)?.length, 1, `#${id} must exist exactly once`);
   }
-  for (const file of ["../src/locales/en.js", "../src/locales/pt-BR.js"]) {
-    const source = readFileSync(new URL(file, import.meta.url), "utf8");
-    for (const key of ["raster:", "rasterLocked:", "moveToLayer:", "layers:"]) {
-      assert.match(source, new RegExp(`\\b${key}`), `${file} is missing ${key}`);
+  assert.equal(byId.get("notice-log-text")[0].tag, "textarea");
+  assert.ok("readonly" in byId.get("notice-log-text")[0].attributes);
+  assert.equal(byId.get("context-layer-list")[0].attributes.role, "menu");
+
+  const catalogs = { en: enCatalog, "pt-BR": ptBrCatalog };
+  for (const locale of ["en", "pt-BR"]) {
+    const dom = fakeDomFromHtml(html);
+    const i18n = createI18n({ locale, catalogs, fallbackLocale: "en" });
+    translateDom(dom, i18n);
+    assert.equal(dom.byId("copy-notice").textNode.nodeValue.trim(), i18n.t("ui.notice.copy"));
+    assert.equal(dom.byId("notice-log-text").getAttribute("aria-label"), i18n.t("ui.notice.text"));
+    assert.equal(dom.byId("context-layer-list").getAttribute("aria-label"), i18n.t("ui.contextMenu.layers"));
+    for (const key of [
+      "ui.layers.operation.raster",
+      "ui.layers.rasterLocked",
+      "ui.contextMenu.moveToLayer",
+      "ui.contextMenu.layers"
+    ]) {
+      assert.notEqual(i18n.t(key), key, `${locale} is missing ${key}`);
     }
   }
 });
 
 test("quick properties panel floats over the canvas instead of resizing the stage", () => {
-  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
-  const rule = css.match(/\.quick-properties\s*\{([^}]*)\}/);
-  assert.ok(rule, "styles.css must define .quick-properties");
-  assert.match(rule[1], /position:\s*absolute/);
-  assert.doesNotMatch(rule[1], /position:\s*(relative|static)/);
+  const rules = parseCssRules(readFileSync(new URL("../src/styles.css", import.meta.url), "utf8"));
+  const declarations = declarationsFor(rules, ".quick-properties");
+  assert.ok(declarations, "styles.css must define .quick-properties");
+  assert.equal(declarations.position, "absolute");
+  assert.equal(declarationsFor(rules, ".quick-properties[hidden]").display, "none");
 });
 
 test("stage background accepts only hex colours and defaults to white", async () => {
@@ -434,8 +469,16 @@ test("stage background accepts only hex colours and defaults to white", async ()
 });
 
 test("stage background is not overridden by the editor theme", () => {
-  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
-  assert.match(css, /\.artboard\s*\{[^}]*background:\s*var\(--artboard-bg,\s*#ffffff\)/);
+  const rules = parseCssRules(readFileSync(new URL("../src/styles.css", import.meta.url), "utf8"));
+  assert.equal(declarationsFor(rules, ".artboard").background, "var(--artboard-bg, #ffffff)");
+  assert.equal(
+    declarationsFor(rules, '.artboard[data-background-mode="checkerboard"] #artboard-checkerboard').visibility,
+    "visible"
+  );
+  assert.equal(
+    declarationsFor(rules, '.artboard:not([data-background-mode="checkerboard"]) #artboard-checkerboard').visibility,
+    "hidden"
+  );
 });
 
 test("system font listing reports unsupported, failed, sorted families, and caches authorized names", async () => {
@@ -496,27 +539,125 @@ test("desktop permission requests are granted only to the local server origin", 
   assert.equal(isTrustedPermissionRequest(undefined, origin), false);
 });
 
-test("loading a project or SVG warns about fonts missing on this computer", () => {
-  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
-  assert.match(app, /Projeto CommBurn carregado e validado\.\$\{missingFontNotice\(\)\}/);
-  assert.match(app, /\$\{imageNotice\}\$\{missingFontNotice\(\)\}/);
+test("loading a project or SVG warns about fonts missing on this computer", async () => {
+  const { missingFontNoticeText } = await import("../src/font-availability.js");
+  const elements = [
+    { id: "a", type: "text", fontFamily: "Zapfino" },
+    { id: "b", type: "text", fontFamily: "Papyrus" },
+    { id: "c", type: "text", fontFamily: "Arial" },
+    { id: "d", type: "rect" }
+  ];
+  const catalogs = { en: enCatalog, "pt-BR": ptBrCatalog };
+  for (const locale of ["en", "pt-BR"]) {
+    const i18n = createI18n({ locale, catalogs, fallbackLocale: "en" });
+    const notice = missingFontNoticeText(elements, new Set(["a", "b", "d"]), i18n.t);
+    assert.ok(notice.startsWith(" "), "notice is a suffix appended to the load message");
+    assert.ok(notice.includes("Zapfino, Papyrus"), notice);
+    assert.ok(!notice.includes("Arial"), notice);
+    assert.equal(missingFontNoticeText(elements, new Set(), i18n.t), "");
+  }
 });
 
-test("text creation and inspector expose accessible, previewable font pickers and bold/italic toggles", () => {
+test("text creation and inspector expose accessible, previewable font pickers and bold/italic toggles", async () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  for (const id of ["new-font-bold", "new-font-italic", "object-font-bold", "object-font-italic", "load-system-fonts", "font-list-status"]) {
-    assert.match(html, new RegExp(`id="${id}"`));
+  const elements = parseElements(html);
+  const byId = elementsById(elements);
+  for (const id of ["new-font-bold", "new-font-italic", "object-font-bold", "object-font-italic"]) {
+    assert.equal(byId.get(id)?.length, 1, `#${id} must exist exactly once`);
+    assert.equal(byId.get(id)[0].attributes.type, "checkbox");
   }
-  assert.doesNotMatch(html, /<datalist id="font-family-options"/);
-  assert.match(html, /id="font-family" type="text"/);
-  assert.match(html, /id="object-font" type="text"/);
-  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
-  assert.match(app, /createFontPicker\(input/);
-  assert.match(app, /cacheSystemFontFamilies\(localStorage, families\)/);
-  assert.match(app, /fontWeight: byId\("new-font-bold"\)\.checked \? "bold" : "normal"/);
-  assert.match(app, /fontStyle: byId\("new-font-italic"\)\.checked \? "italic" : "normal"/);
-  assert.match(app, /input\.id === "object-font-bold"/);
-  assert.match(app, /xMm: numberFrom\(byId\("new-x"\), "Posição X"\)/);
+  for (const id of ["load-system-fonts", "font-list-status"]) {
+    assert.equal(byId.get(id)?.length, 1, `#${id} must exist exactly once`);
+  }
+  assert.equal(byId.has("font-family-options"), false, "font picker listbox is created by script, not a datalist");
+  for (const id of ["font-family", "object-font"]) {
+    assert.equal(byId.get(id)[0].attributes.type, "text");
+  }
+
+  // The picker wires combobox semantics and renders previewable options.
+  const { createFontPicker } = await import("../src/ui/font-options.js");
+  const makeElement = () => {
+    const element = {
+      children: [],
+      dataset: {},
+      style: {},
+      attributes: new Map(),
+      listeners: new Map(),
+      className: "",
+      hidden: false,
+      append(...children) {
+        element.children.push(...children);
+      },
+      replaceChildren() {
+        element.children = [];
+      },
+      setAttribute(name, value) {
+        element.attributes.set(name, value);
+      },
+      removeAttribute(name) {
+        element.attributes.delete(name);
+      },
+      addEventListener(type, handler) {
+        element.listeners.set(type, handler);
+      },
+      querySelector(selector) {
+        return element.children.find((child) => `.${child.className}` === selector) ?? null;
+      },
+      querySelectorAll(selector) {
+        return selector === '[role="option"]'
+          ? element.children.filter((child) => child.attributes.get("role") === "option")
+          : [];
+      },
+      getBoundingClientRect: () => ({ top: 0, bottom: 100 }),
+      contains: () => false,
+      scrollIntoView() {},
+      focus() {},
+      click() {
+        element.listeners.get("click")?.();
+      },
+      dispatchEvent() {
+        return true;
+      }
+    };
+    return element;
+  };
+  const ownerDocument = { createElement: () => makeElement(), addEventListener() {}, activeElement: null };
+  const input = makeElement();
+  input.id = "font-family";
+  input.value = "";
+  input.ownerDocument = ownerDocument;
+  input.parentNode = { insertBefore() {} };
+  createFontPicker(input, {
+    getFonts: () => [{ family: "Arial" }, { family: "Verdana" }],
+    fontFaceSet: null,
+    emptyText: "No fonts"
+  });
+  assert.equal(input.attributes.get("role"), "combobox");
+  assert.equal(input.attributes.get("aria-controls"), "font-family-options");
+  input.listeners.get("focus")();
+  assert.equal(input.attributes.get("aria-expanded"), "true");
+
+  // Bold/italic choices survive into the rendered document.
+  const documentModel = createDocument({
+    widthMm: 100,
+    heightMm: 50,
+    elements: [
+      {
+        id: "label",
+        type: "text",
+        text: "CommBurn",
+        xMm: 10,
+        yMm: 20,
+        fontSizeMm: 8,
+        fontFamily: "sans-serif",
+        fontWeight: "bold",
+        fontStyle: "italic"
+      }
+    ]
+  });
+  const svg = renderSvg(documentModel);
+  assert.match(svg, /font-weight="bold"/);
+  assert.match(svg, /font-style="italic"/);
 });
 
 test("job reference worker announces readiness before answering requests", async () => {
@@ -540,17 +681,30 @@ test("job reference worker announces readiness before answering requests", async
 
 test("Posição e sentido lives only in the Machine GRBL panel", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  const panelStart = html.indexOf('id="machine-jog-coordinates"');
-  const panelEnd = html.indexOf('id="machine-jog-panel"', panelStart);
-  const panel = html.slice(panelStart, panelEnd);
-  assert.ok(panelStart > 0 && panelEnd > panelStart, "machine-jog-coordinates must precede machine-jog-panel");
-  assert.ok(panel.includes('id="origin"') && panel.includes('id="flip-x"') && panel.includes('id="flip-y"'), "origin and axis flips must be in the machine panel");
-  assert.ok(panel.includes('id="start-mode"'), "start position select must be in the machine panel");
-  assert.equal(html.includes('data-ui-module="document-coordinates"'), false, "no duplicate sidebar coordinate panel");
-  assert.equal(html.match(/id="flip-x"/g).length, 1);
-  assert.equal(html.match(/data-origin-corner="top-left"/g).length, 1);
-  for (const catalog of [enCatalog, ptBrCatalog]) {
-    assert.equal(typeof catalog.ui.document.flipX, "string");
-    assert.equal(typeof catalog.ui.document.flipY, "string");
+  const elements = parseElements(html);
+  const byId = elementsById(elements);
+  const panel = byId.get("machine-jog-coordinates")?.[0];
+  const jogPanel = byId.get("machine-jog-panel")?.[0];
+  assert.ok(panel && jogPanel && panel.index < jogPanel.index, "coordinate panel must precede the jog panel");
+  for (const id of ["origin", "flip-x", "flip-y", "start-mode"]) {
+    assert.equal(byId.get(id)?.length, 1, `#${id} must exist exactly once`);
+    const element = byId.get(id)[0];
+    assert.ok(element.index > panel.index && element.index < jogPanel.index, `#${id} must be inside the machine panel`);
+  }
+  assert.equal(
+    elements.some((element) => element.attributes["data-ui-module"] === "document-coordinates"),
+    false,
+    "no duplicate sidebar coordinate panel"
+  );
+  assert.equal(elements.filter((element) => element.attributes["data-origin-corner"] === "top-left").length, 1);
+  const catalogs = { en: enCatalog, "pt-BR": ptBrCatalog };
+  for (const locale of ["en", "pt-BR"]) {
+    const dom = fakeDomFromHtml(html);
+    const i18n = createI18n({ locale, catalogs, fallbackLocale: "en" });
+    translateDom(dom, i18n);
+    const labels = dom.elements
+      .filter((element) => ["ui.document.flipX", "ui.document.flipY"].includes(element.attributes.get("data-i18n")))
+      .map((element) => element.textNode.nodeValue.trim());
+    assert.deepEqual(labels.sort(), [i18n.t("ui.document.flipX"), i18n.t("ui.document.flipY")].sort());
   }
 });

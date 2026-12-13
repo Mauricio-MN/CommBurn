@@ -15,6 +15,13 @@ export function missingFontFamilies(elements, missingIds) {
   return families;
 }
 
+// Notice suffix appended to load/import messages when the document uses
+// fonts this computer lacks; empty when every font is available.
+export function missingFontNoticeText(elements, missingIds, t) {
+  const families = missingFontFamilies(elements, missingIds);
+  return families.length ? ` ${t("ui.import.missingFonts", { fonts: families.join(", ") })}` : "";
+}
+
 // A name is installed when it renders differently from every generic fallback. Browsers
 // do not expose installed system fonts without permission, so this measures glyph widths.
 export function isFontInstalled(name) {

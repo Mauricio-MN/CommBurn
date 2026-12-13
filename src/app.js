@@ -2,7 +2,7 @@ import { createDocument, jobReferencePoints, jobStartSettings, machineFrame, pla
 import { pathAspectRatio, restoreProportionPatch } from "./core/aspect.js";
 import { createI18n } from "./core/i18n.js";
 import { importTracedImageSvg } from "./core/image-trace.js";
-import { isFontInstalled, missingFontFamilies } from "./font-availability.js";
+import { isFontInstalled, missingFontNoticeText } from "./font-availability.js";
 import {
   cacheSystemFontFamilies,
   createFontPicker,
@@ -2500,8 +2500,7 @@ async function importSvgFile(file) {
 
 // Fonts are never embedded in project or SVG files, so loading one that uses a font this computer lacks is warned about.
 function missingFontNotice() {
-  const families = missingFontFamilies(currentDocument.elements, missingFontElementIds);
-  return families.length ? ` ${i18n.t("ui.import.missingFonts", { fonts: families.join(", ") })}` : "";
+  return missingFontNoticeText(currentDocument.elements, missingFontElementIds, i18n.t);
 }
 
 async function importProjectFile(file) {
