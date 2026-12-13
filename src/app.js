@@ -48,6 +48,7 @@ import { createSelectionOps } from "./ui/selection-ops.js";
 import { createDocumentTabs } from "./ui/document-tabs.js";
 import { createLayersController } from "./ui/layers-controller.js";
 import { createEditorWiring } from "./ui/editor-wiring.js";
+import { createJobMarkers } from "./ui/job-markers.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -724,165 +725,19 @@ for (const button of machineJobControlButtons) {
   button.addEventListener("click", () => controlMachineJob(button.dataset.machineJobControl));
 }
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-
-let jobMarkersTimer = null;
-let jobMarkersRequest = 0;
-let cachedJobMarkers = null;
-
-// Planning the job is heavier than drawing, so markers are refreshed shortly after edits settle.
-function renderJobMarkers(documentModel) {
-  clearTimeout(jobMarkersTimer);
-  jobMarkersTimer = setTimeout(() => drawJobMarkers(documentModel), 120);
-}
-
-// Redrawing the marker layer can make the browser re-anchor the page; restoring every scroll position keeps the view still.
-function keepScrollPositions(action) {
-  const containers = Array.from(document.querySelectorAll("*")).filter((element) => element.scrollTop || element.scrollLeft);
-  const { scrollX, scrollY } = window;
-  const positions = containers.map((element) => [element, element.scrollLeft, element.scrollTop]);
-  action();
-  if (window.scrollX !== scrollX || window.scrollY !== scrollY) window.scrollTo(scrollX, scrollY);
-  for (const [element, left, top] of positions) {
-    element.scrollLeft = left;
-    element.scrollTop = top;
-  }
-}
-
-// Rotated or skewed objects cannot be sent to GRBL yet, so only the visual extents and origin are shown.
-function visualReference(documentModel) {
-  const objectsLayer = byId("objects");
-  if (!objectsLayer.hasChildNodes()) return null;
-  const box = objectsLayer.getBBox();
-  if (box.width <= 0 && box.height <= 0) return null;
-  const frame = machineFrame(documentModel);
-  return {
-    bounds: {
-      minXMm: Math.max(0, box.x), minYMm: Math.max(0, box.y),
-      maxXMm: Math.min(documentModel.widthMm, box.x + box.width), maxYMm: Math.min(documentModel.heightMm, box.y + box.height)
-    },
-    origin: frame.originMm,
-    xDirection: frame.xDirection,
-    yDirection: frame.yDirection,
-    start: null,
-    end: null
-  };
-}
-
-function drawJobMarkers(documentModel) {
-  const request = ++jobMarkersRequest;
-  if (!byId("show-job-markers").checked) {
-    cachedJobMarkers = null;
-    byId("job-markers").replaceChildren();
-    return;
-  }
-  cachedJobMarkers = null;
-  // Images must be decoded for this document first, or the planner rejects them and the markers lose Start and End.
-  prepareRasters(documentModel)
-    .then((rasters) => requestJobReference(documentModel, rasters))
-    .then(({ failed, reference }) => {
-      if (request !== jobMarkersRequest) return;
-      const resolvedReference = failed ? visualReference(documentModel) : reference;
-      cachedJobMarkers = { documentModel, reference: resolvedReference };
-      keepScrollPositions(() => paintJobMarkers(documentModel, resolvedReference));
-    });
-}
-
-function refreshCachedJobMarkers() {
-  if (!cachedJobMarkers || cachedJobMarkers.documentModel !== currentDocument) return;
-  keepScrollPositions(() => paintJobMarkers(cachedJobMarkers.documentModel, cachedJobMarkers.reference));
-}
-
-let jobReferenceWorker = null;
-let jobReferenceWorkerReady = null;
-let jobReferenceRequest = 0;
-const pendingJobReferences = new Map();
-
-function finishPendingJobReferences(result) {
-  for (const [id, done] of pendingJobReferences) {
-    pendingJobReferences.delete(id);
-    done(result);
-  }
-}
-
-// Planning the job runs in a worker so dropping a large selection does not block the editor.
-function requestJobReference(documentModel, rasters = currentRasters) {
-  if (!jobReferenceWorker) {
-    const worker = new Worker(new URL("./ui/job-reference-worker.js", import.meta.url), { type: "module" });
-    jobReferenceWorker = worker;
-    jobReferenceWorkerReady = new Promise((resolve) => {
-      worker.addEventListener("message", function onReady({ data }) {
-        if (!data?.ready) return;
-        worker.removeEventListener("message", onReady);
-        resolve();
-      });
-    });
-    worker.addEventListener("message", ({ data }) => {
-      if (data?.ready) return;
-      const done = pendingJobReferences.get(data.id);
-      if (!done) return;
-      pendingJobReferences.delete(data.id);
-      done({ failed: Boolean(data.error), reference: data.reference ?? null });
-    });
-    worker.addEventListener("error", (event) => {
-      event.preventDefault();
-      worker.terminate();
-      jobReferenceWorker = null;
-      jobReferenceWorkerReady = null;
-      finishPendingJobReferences({ failed: true, reference: null });
-    });
-  }
-  const id = ++jobReferenceRequest;
-  const settings = { maxSpindleSpeed: SIMULATOR_MAX_SPINDLE_SPEED, ...readJobPlacement(), rasters };
-  return new Promise((resolve) => {
-    pendingJobReferences.set(id, resolve);
-    jobReferenceWorkerReady.then(() => {
-      if (pendingJobReferences.has(id)) jobReferenceWorker.postMessage({ id, documentModel, settings });
-    });
-  });
-}
-
-function paintJobMarkers(documentModel, reference) {
-  const layer = byId("job-markers");
-  layer.replaceChildren();
-  layer.style.opacity = "0.7";
-  if (!reference) return;
-  const matrix = artboard.getScreenCTM();
-  const pixelsPerMm = matrix
-    ? Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d))
-    : 0;
-  if (!(pixelsPerMm > 0)) return;
-  const size = 10 / pixelsPerMm;
-  const make = (name, attributes, text) => {
-    const node = document.createElementNS(SVG_NS, name);
-    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-    if (text) node.textContent = text;
-    layer.append(node);
-  };
-  const label = (point, key, color, dx = 1.2, dy = -1.2) => make("text", {
-    x: point.xMm + size * dx, y: point.yMm + size * dy, "font-size": size * 0.9, fill: color, "font-family": "sans-serif"
-  }, i18n.t(key));
-  const { origin, start, end, xDirection, yDirection, bounds } = reference;
-  make("rect", { x: bounds.minXMm, y: bounds.minYMm, width: Math.max(0, bounds.maxXMm - bounds.minXMm), height: Math.max(0, bounds.maxYMm - bounds.minYMm), fill: "none", stroke: "#8a5a00", "stroke-width": size * 0.05, "stroke-dasharray": `${size * 0.15} ${size * 0.5}`, opacity: 0.45 });
-  const arrow = (dx, dy, name) => {
-    make("line", { x1: origin.xMm, y1: origin.yMm, x2: origin.xMm + dx * size * 2, y2: origin.yMm + dy * size * 2, stroke: "#8a5a00", "stroke-width": size * 0.12 });
-    make("text", { x: origin.xMm + dx * size * 2.3, y: origin.yMm + dy * size * 2.3 + size * 0.3, "font-size": size * 0.8, fill: "#8a5a00", "font-family": "sans-serif", "text-anchor": "middle" }, name);
-  };
-  arrow(xDirection, 0, "X+");
-  arrow(0, yDirection, "Y+");
-  make("circle", { cx: origin.xMm, cy: origin.yMm, r: size * 0.35, fill: "#fff", stroke: "#8a5a00", "stroke-width": size * 0.12 });
-  label(origin, "ui.canvas.markerOrigin", "#8a5a00", 0.6, xDirection === 1 && yDirection === 1 ? -0.6 : 1.4);
-  if (start && end) {
-    make("line", { x1: origin.xMm, y1: origin.yMm, x2: start.xMm, y2: start.yMm, stroke: "#8a5a00", "stroke-width": size * 0.05, "stroke-dasharray": `${size * 0.3} ${size * 0.3}`, opacity: 0.5 });
-    make("circle", { cx: start.xMm, cy: start.yMm, r: size * 0.3, fill: "#1f9d55", stroke: "#fff", "stroke-width": size * 0.12 });
-    label(start, "ui.canvas.markerStart", "#1f9d55");
-    make("rect", { x: end.xMm - size * 0.28, y: end.yMm - size * 0.28, width: size * 0.56, height: size * 0.56, fill: "#d64545", stroke: "#fff", "stroke-width": size * 0.12 });
-    label(end, "ui.canvas.markerEnd", "#d64545", 1.0, 1.8);
-  }
-}
-
-// The origin only decides machine coordinates; the STAGE always shows the drawing the same way up.
-const STAGE_ORIGIN = { corner: "top-left", flipX: false, flipY: false };
+const jobMarkers = createJobMarkers({
+  get SIMULATOR_MAX_SPINDLE_SPEED() { return SIMULATOR_MAX_SPINDLE_SPEED; },
+  get artboard() { return artboard; },
+  get byId() { return byId; },
+  get currentDocument() { return currentDocument; },
+  set currentDocument(value) { currentDocument = value; },
+  get currentRasters() { return currentRasters; },
+  set currentRasters(value) { currentRasters = value; },
+  get i18n() { return i18n; },
+  get prepareRasters() { return prepareRasters; },
+  get readJobPlacement() { return readJobPlacement; }
+});
+const { SVG_NS, renderJobMarkers, keepScrollPositions, drawJobMarkers, refreshCachedJobMarkers, STAGE_ORIGIN } = jobMarkers;
 
 const documentIo = createDocumentIo({
   get activeLayerId() { return activeLayerId; },
