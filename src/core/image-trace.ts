@@ -1,18 +1,13 @@
 import { SVGPathData } from "../../node_modules/svg-pathdata/lib/SVGPathData.module.js";
 import { importSvgTree } from "./svg-import.js";
+import type { SvgNode } from "./svg-import.js";
 import { CommBurnRangeError, CommBurnTypeError } from "./i18n.js";
 import type { DocumentElement } from "./document.js";
 import type { Layer } from "./layers.js";
 
-// One node of the SVG tree the image tracer produces (svgson shape): element
-// nodes carry attributes and children, text nodes only a value.
-export type TracedSvgNode = {
-  name: string;
-  type: string;
-  value?: string;
-  attributes?: Record<string, string>;
-  children?: TracedSvgNode[];
-};
+// One node of the SVG tree the image tracer produces: the same svgson
+// shape the SVG importer consumes.
+export type TracedSvgNode = SvgNode;
 
 // Where the traced paths land: the source image box in millimetres (xMm/yMm
 // default to the document origin) and the unlocked layer they join.
