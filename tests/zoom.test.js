@@ -13,6 +13,11 @@ import {
   zoomByFactor,
   zoomPercent
 } from "../src/ui/zoom.js";
+import { createI18n } from "../src/core/i18n.js";
+import { translateDom } from "../src/ui/dom-i18n.js";
+import enCatalog from "../src/locales/en.js";
+import ptBrCatalog from "../src/locales/pt-BR.js";
+import { declarationsFor, fakeDomFromHtml, parseCssRules, parseElements } from "./helpers/structure.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (path) => readFileSync(resolve(root, path), "utf8");
@@ -71,30 +76,49 @@ test("scrollDeltaToKeepAnchor is zero when the content does not move under the a
   assert.equal(scrollDeltaToKeepAnchor(50, { start: 0, size: 100 }, { start: 0, size: 100 }), 0);
 });
 
-test("index.html exposes the zoom controls with localized labels", () => {
+test("zoom controls exist once and receive their labels in both locales", () => {
   const html = read("index.html");
+  const ids = parseElements(html)
+    .map((element) => element.attributes.id)
+    .filter(Boolean);
   for (const id of ["zoom-out", "zoom-reset", "zoom-in"]) {
-    assert.match(html, new RegExp(`id="${id}"`));
+    assert.equal(ids.filter((candidate) => candidate === id).length, 1, `#${id} must exist exactly once`);
   }
-  assert.match(html, /data-i18n-aria-label="ui\.canvas\.zoomGroup"/);
-  assert.match(html, /data-i18n-title="ui\.canvas\.zoomIn"/);
-  assert.match(html, /data-i18n-title="ui\.canvas\.zoomOut"/);
-  assert.match(html, /data-i18n-title="ui\.canvas\.zoomReset"/);
+
+  const catalogs = { en: enCatalog, "pt-BR": ptBrCatalog };
+  const expected = {
+    en: { zoomIn: "Zoom in", zoomOut: "Zoom out", zoomReset: "Reset zoom to 100%" },
+    "pt-BR": { zoomIn: "Aumentar zoom", zoomOut: "Reduzir zoom", zoomReset: "Voltar o zoom para 100%" }
+  };
+  for (const locale of ["en", "pt-BR"]) {
+    const dom = fakeDomFromHtml(html);
+    const i18n = createI18n({ locale, catalogs, fallbackLocale: "en" });
+    translateDom(dom, i18n);
+    assert.equal(dom.byId("zoom-in").getAttribute("title"), expected[locale].zoomIn);
+    assert.equal(dom.byId("zoom-in").getAttribute("aria-label"), expected[locale].zoomIn);
+    assert.equal(dom.byId("zoom-out").getAttribute("title"), expected[locale].zoomOut);
+    assert.equal(dom.byId("zoom-reset").getAttribute("title"), expected[locale].zoomReset);
+    const group = dom.elements.find(
+      (element) => element.attributes.get("data-i18n-aria-label") === "ui.canvas.zoomGroup"
+    );
+    assert.ok(group, "zoom group must carry its localized aria label");
+    assert.equal(group.getAttribute("aria-label"), i18n.t("ui.canvas.zoomGroup"));
+    assert.notEqual(group.getAttribute("aria-label"), "ui.canvas.zoomGroup");
+  }
 });
 
 test("both locale catalogs define the zoom labels", () => {
-  for (const file of ["src/locales/en.js", "src/locales/pt-BR.js"]) {
-    const source = read(file);
+  for (const catalog of [enCatalog, ptBrCatalog]) {
     for (const key of ["zoomGroup", "zoomIn", "zoomOut", "zoomReset", "panView"]) {
-      assert.match(source, new RegExp(`\\b${key}:`), `${file} is missing ${key}`);
+      assert.equal(typeof catalog.ui.canvas[key], "string", `catalog is missing ui.canvas.${key}`);
+      assert.ok(catalog.ui.canvas[key].length > 0);
     }
   }
 });
 
 test("the drawing frame is not clamped to the stage width", () => {
   // A clamped frame would stop the zoomed drawing from overflowing into the scrollable stage.
-  const css = read("src/styles.css");
-  const rule = css.match(/\.board-frame \{[^}]*\}/);
-  assert.ok(rule, ".board-frame rule must exist");
-  assert.doesNotMatch(rule[0], /max-width/);
+  const declarations = declarationsFor(parseCssRules(read("src/styles.css")), ".board-frame");
+  assert.ok(declarations, ".board-frame rule must exist");
+  assert.equal(declarations["max-width"], undefined);
 });
