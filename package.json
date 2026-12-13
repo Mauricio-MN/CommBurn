@@ -14,7 +14,10 @@
     "dist:test": "electron-builder --win nsis --publish never --config electron-builder.installer.cjs",
     "dist:msix": "electron-builder --win appx --publish never --config electron-builder.msix.cjs && node scripts/rename-msix.mjs",
     "build:www": "node scripts/build-www.mjs",
-    "build:android": "node scripts/build-www.mjs && cap sync android"
+    "build:android": "node scripts/build-www.mjs && cap sync android",
+    "lint": "eslint .",
+    "format:check": "prettier --check package.json tsconfig.json eslint.config.mjs prettier.config.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@jodit/image-editor": "^0.2.5",
@@ -35,9 +38,15 @@
     "@capacitor/filesystem": "^8.1.6",
     "@capacitor/share": "^8.0.3",
     "@commburn/capacitor-usb-serial": "file:plugins/capacitor-usb-serial",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
     "electron": "^45.2.3",
     "electron-builder": "^26.18.0",
-    "playwright": "^1.65.1"
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "playwright": "^1.65.1",
+    "prettier": "^3.10.2",
+    "typescript": "^7.0.2"
   },
   "main": "electron-main.mjs",
   "desktopName": "CommBurn",
