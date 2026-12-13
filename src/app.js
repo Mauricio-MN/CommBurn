@@ -20,7 +20,6 @@ import { installTooltips } from "./ui/tooltips.js";
 import { LayersPanel } from "./ui/layers-panel.js";
 import { PathEditor } from "./ui/path-editor.js";
 
-import { ADJUSTABLE_PROPERTIES, computeAdjustedUpdates } from "./core/property-adjust.js";
 import { loadDesktopPlugins } from "./ui/plugins.js";
 import { createNativeMachineApi, isNativeApp } from "./machine/native-machine.js";
 import { availableJogAxes, machineAreaFromSettings } from "./machine/grbl.js";
@@ -55,6 +54,7 @@ import { createDocumentIo } from "./ui/document-io.js";
 import { createPresentationController } from "./ui/presentation-controller.js";
 import { createImageEditor } from "./ui/image-editor.js";
 import { createImageVectorizer } from "./ui/image-vectorizer.js";
+import { createInspectorFields } from "./ui/inspector-fields.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -1475,193 +1475,50 @@ const imageVectorizer = createImageVectorizer({
   get syncInspector() { return syncInspector; }
 });
 const { cancelImageTracePreview, updateImageVectorStyleControls, updateImageVectorPreview, openImageVectorizer, applyImageVectorization } = imageVectorizer;
-function openPathEditor() {
-  const selected = currentDocument.elements.find((element) => element.id === selectedId);
-  if (!selected || selected.type !== "path") {
-    showNotice("Selecione um traçado vetorial editável.");
-    return;
-  }
-  try {
-    pathEditor.open(selected.pathData, selected.widthMm, selected.heightMm, (pathData, widthMm, heightMm) => {
-      try {
-        const elements = currentDocument.elements.map((element) =>
-          element.id === selected.id ? { ...element, pathData, widthMm, heightMm } : element
-        );
-        currentDocument = createDocument({ ...currentDocument, elements });
-        syncInspector();
-        renderPreview();
-        commitHistory();
-      } catch (error) {
-        showNotice(error);
-        return false;
-      }
-    });
-  } catch (error) {
-    showNotice(error);
-  }
-}
-
-function newDocument() {
-  projectNameInput.value = i18n.t("app.unsavedProject");
-  projectNameIsUserValue = false;
-  currentDocument = createDocument({ widthMm: 180, heightMm: 120 });
-    generatedLayerNames.clear();
-    generatedLayerNames.set(currentDocument.layers[0].id, { kind: "engraving" });
-  activeLayerId = currentDocument.layers[0].id;
-  widthInput.value = "180";
-  heightInput.value = "120";
-  setOrigin({ corner: "top-left", flipX: false, flipY: false });
-  applyPlacementControls(DEFAULT_PLACEMENT);
-  selectedId = null;
-  selectedIds = [];
-  textInput.value = "";
-  currentDocument = readDocument();
-  syncInspector();
-  renderPreview();
-  history.markUnsaved();
-  commitHistory();
-  showNotice("Novo trabalho criado.");
-}
-
-function renderDocumentFields(commit = false) {
-  for (const input of [widthInput, heightInput]) {
-    const result = validateNumberField(input);
-    if (!result.valid) {
-      showNumberFieldError(input, result, i18n.t);
-      input.focus({ preventScroll: true });
-      return;
-    }
-    clearNumberFieldError(input);
-  }
-  renderPreview();
-  if (commit) commitHistory();
-}
-
-for (const input of [widthInput, heightInput]) {
-  input.addEventListener("input", () => renderDocumentFields());
-  input.addEventListener("change", () => renderDocumentFields(true));
-}
-for (const input of [originInput, flipXInput, flipYInput]) {
-  input.addEventListener("change", () => {
-    renderPreview();
-    commitHistory();
-    updateMachineControls();
-  });
-}
-
-// "set" shows the primary selection's value; "relative" starts each delta at 0.
-function syncQuickProperties() {
-  const panel = byId("quick-properties");
-  const primary = currentDocument.elements.find((element) => element.id === selectedId);
-  panel.hidden = selectedIds.length === 0 || !primary;
-  if (panel.hidden) return;
-  const locked = currentDocument.layers.find((layer) => layer.id === primary.layerId)?.locked ?? false;
-  for (const input of panel.querySelectorAll("[data-quick-property]")) {
-    const property = input.dataset.quickProperty;
-    const mode = panel.querySelector(`[data-quick-mode="${property}"]`).value;
-    input.value = mode === "set" ? primary[property] ?? "" : 0;
-    input.disabled = locked;
-    panel.querySelector(`[data-quick-mode="${property}"]`).disabled = locked;
-  }
-}
-
-function applyQuickProperty(input) {
-  const panel = byId("quick-properties");
-  const property = input.dataset.quickProperty;
-  const mode = panel.querySelector(`[data-quick-mode="${property}"]`).value;
-  const minimum = mode === "set" ? ADJUSTABLE_PROPERTIES[property].minimum : -Infinity;
-  const value = numberFrom(input, property, minimum);
-  updateMany(computeAdjustedUpdates(currentDocument.elements, selectedIds, { property, mode, value }));
-  syncQuickProperties();
-}
-
-for (const input of byId("quick-properties").querySelectorAll("[data-quick-property]")) {
-  input.addEventListener("change", () => {
-    try {
-      applyQuickProperty(input);
-    } catch (error) {
-      showNotice(error);
-    }
-  });
-}
-
-for (const select of byId("quick-properties").querySelectorAll("[data-quick-mode]")) {
-  select.addEventListener("change", () => syncQuickProperties());
-}
-
-function updateSelectedFromInput(input) {
-  const numericProperties = {
-    "object-x": ["xMm", -Infinity],
-    "object-y": ["yMm", -Infinity],
-    "object-width": ["widthMm", 0],
-    "object-height": ["heightMm", 0],
-    "object-rotation": ["rotationDeg", -Infinity],
-    "object-skew-x": ["skewXDeg", -79],
-    "object-skew-y": ["skewYDeg", -79]
-  };
-  if (numericProperties[input.id]) {
-    const [property, minimum] = numericProperties[input.id];
-    const value = numberFrom(input, property, minimum);
-    const patch = { [property]: value };
-    const current = currentDocument.elements.find((element) => element.id === selectedId);
-    const other = property === "widthMm" ? "heightMm" : "widthMm";
-    if (byId("object-lock-ratio").checked && current && ["widthMm", "heightMm"].includes(property)
-      && current.widthMm > 0 && current.heightMm > 0 && value > 0) {
-      patch[other] = current[other] * value / current[property];
-    }
-    // Resizing a raster image stretches it to the new box instead of centring it with empty margins.
-    if (current?.type === "image" && ["widthMm", "heightMm"].includes(property)) patch.preserveAspectRatio = "none";
-    updateSelected(patch);
-  } else if (input.id === "object-text") {
-    updateSelected({ text: input.value }, true, false);
-  } else if (input.id === "object-font") {
-    updateSelected({ fontFamily: normalizeFontFamily(input.value) });
-  } else if (input.id === "object-font-bold" || input.id === "object-font-italic") {
-    updateSelected(input.id === "object-font-bold"
-      ? { fontWeight: input.checked ? "bold" : "normal" }
-      : { fontStyle: input.checked ? "italic" : "normal" });
-  }
-}
-
-for (const input of byId("object-inspector").querySelectorAll("input, textarea, select")) {
-  input.addEventListener(input.matches("textarea") && input.id === "object-text" ? "input" : "change", () => {
-    try {
-      updateSelectedFromInput(input);
-    } catch (error) {
-      showNotice(error);
-    }
-  });
-}
-
-byId("new-shape-type").addEventListener("change", () => {
-  const lineSelected = byId("new-shape-type").value === "line";
-  byId("new-shape-width").min = lineSelected ? "0" : "0.1";
-  byId("new-shape-height").min = lineSelected ? "0" : "0.1";
-  byId("shape-help").textContent = lineSelected
-    ? "A linha pode ter altura ou largura zero, mas não ambas."
-    : "Largura e altura devem ser maiores que zero.";
+const inspectorFields = createInspectorFields({
+  get DEFAULT_PLACEMENT() { return DEFAULT_PLACEMENT; },
+  get activeLayerId() { return activeLayerId; },
+  set activeLayerId(value) { activeLayerId = value; },
+  get addShape() { return addShape; },
+  get addText() { return addText; },
+  applyPlacementControls,
+  get byId() { return byId; },
+  commitHistory,
+  get currentDocument() { return currentDocument; },
+  set currentDocument(value) { currentDocument = value; },
+  duplicateSelectedObject,
+  get flipXInput() { return flipXInput; },
+  get flipYInput() { return flipYInput; },
+  get generatedLayerNames() { return generatedLayerNames; },
+  get heightInput() { return heightInput; },
+  get history() { return history; },
+  set history(value) { history = value; },
+  get i18n() { return i18n; },
+  get normalizeFontFamily() { return normalizeFontFamily; },
+  get numberFrom() { return numberFrom; },
+  get originInput() { return originInput; },
+  get pathEditor() { return pathEditor; },
+  get projectNameInput() { return projectNameInput; },
+  get projectNameIsUserValue() { return projectNameIsUserValue; },
+  set projectNameIsUserValue(value) { projectNameIsUserValue = value; },
+  readDocument,
+  get removeButton() { return removeButton; },
+  removeSelectedObject,
+  get renderPreview() { return renderPreview; },
+  get selectedId() { return selectedId; },
+  set selectedId(value) { selectedId = value; },
+  get selectedIds() { return selectedIds; },
+  set selectedIds(value) { selectedIds = value; },
+  get setOrigin() { return setOrigin; },
+  get showNotice() { return showNotice; },
+  get syncInspector() { return syncInspector; },
+  get textInput() { return textInput; },
+  updateMachineControls,
+  get updateMany() { return updateMany; },
+  get updateSelected() { return updateSelected; },
+  get widthInput() { return widthInput; }
 });
-
-byId("orientation").addEventListener("click", () => {
-  [widthInput.value, heightInput.value] = [heightInput.value, widthInput.value];
-  renderPreview();
-  commitHistory();
-});
-byId("add-text").addEventListener("click", () => {
-  try { addText(); } catch (error) { showNotice(error); }
-});
-byId("add-shape").addEventListener("click", () => {
-  try { addShape(); } catch (error) { showNotice(error); }
-});
-removeButton.addEventListener("click", removeSelectedObject);
-byId("duplicate-selection").addEventListener("click", duplicateSelectedObject);
-
-function revealInspector() {
-  const inspector = byId("object-inspector");
-  if (inspector.hidden) return;
-  inspector.scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
+const { openPathEditor, newDocument, renderDocumentFields, syncQuickProperties, revealInspector } = inspectorFields;
 const objectContextMenu = byId("object-context-menu");
 
 function hideObjectContextMenu() {
