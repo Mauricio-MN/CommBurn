@@ -1,4 +1,4 @@
-import { SVGPathData } from "../../node_modules/svg-pathdata/lib/SVGPathData.module.js";
+import { SVGPathData } from "../../node_modules/svg-pathdata/dist/SVGPathData.js";
 import { importSvgTree } from "./svg-import.js";
 import type { SvgNode } from "./svg-import.js";
 import { CommBurnRangeError, CommBurnTypeError } from "./i18n.js";

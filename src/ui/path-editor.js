@@ -1,4 +1,4 @@
-import { SVGPathData } from "../../node_modules/svg-pathdata/lib/SVGPathData.module.js";
+import { SVGPathData } from "../../node_modules/svg-pathdata/dist/SVGPathData.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 

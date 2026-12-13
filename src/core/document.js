@@ -3,7 +3,7 @@ import { CommBurnRangeError, CommBurnTypeError } from "./i18n.js";
 import { createTextOutlinePathData } from "./text-to-path.js";
 import { decodeRaster, rasterLevels, rasterRowRuns, RASTER_MAX_PIXELS } from "./raster-engrave.js";
 import { patternFillPaths } from "./pattern-fill.js";
-import { SVGPathData } from "../../node_modules/svg-pathdata/lib/SVGPathData.module.js";
+import { SVGPathData } from "../../node_modules/svg-pathdata/dist/SVGPathData.js";
 const ORIGIN_POINTS = new Set(["top-left", "top-center", "top-right", "left-center", "center", "right-center", "bottom-left", "bottom-center", "bottom-right"]);
 function finiteNumber(value, label) {
     if (typeof value !== "number" || !Number.isFinite(value)) {

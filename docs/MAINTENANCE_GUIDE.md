@@ -142,10 +142,10 @@ Métricas contra a linha de base (commit `4377e3d`):
 | Núcleo/máquina | JavaScript sem tipos | TypeScript 18/18, zero `any` explícito |
 | Checks | nenhum | `lint` (0 erros), `format:check`, `typecheck`, trava CI contra `.js` gerado divergente; CI em Node 24 |
 | Imagens do repo | `commburn.png` 2,0 MB + `commburn-icon.png` 1,1 MB | 795 KB; ícone órfão desversionado |
-| Dependências | Capacitor 8.6, clipper2-ts 2, Electron 45.2 | Capacitor 9.2, clipper2-ts 3.0.0, Electron 45.7, Playwright 1.66, opentype.js 2.0.2 |
+| Dependências | Capacitor 8.6, clipper2-ts 2, Electron 45.2 | Capacitor 9.2, clipper2-ts 3.0.0, svg-pathdata 9.0.0, Electron 45.7, Playwright 1.66, opentype.js 2.0.2 |
 | Arquivos versionados | 172 | 239 (módulos, fontes `.ts` e testes novos) |
 
-Pendência registrada: `svg-pathdata` segue em 6.0.3. A 9.0.0 corrige a conversão de arcos rotacionados (a 6.x nem termina no ponto final do arco), ou seja, atualizar muda a geometria importada de SVGs com arco rotacionado — para melhor, mas é mudança de comportamento que pede decisão explícita e, idealmente, aviso em release. Também exige Node ≥ 24.14 no ambiente de desenvolvimento.
+Correção anunciada (2026-12-13, aprovada pelo Maurício): `svg-pathdata` atualizado de 6.0.3 para 9.0.0. A 9.x corrige a conversão de arcos rotacionados — a 6.x gerava cúbicas que nem terminavam no ponto final do arco —, ou seja, SVGs importados com arco rotacionado passam a ter a geometria correta; os demais casos foram caracterizados antes/depois e não mudaram. Há teste de regressão em `tests/svg-import.test.js`. A 9.x exige Node ≥ 24.14 no ambiente de desenvolvimento (`engines` atualizado) e o pacote passou de `lib/` para `dist/` (imports, `build-www` e a lista de arquivos do servidor local ajustados).
 
 Rotina leve, a cada release:
 

@@ -1,4 +1,4 @@
-import { SVGPathData } from "../../node_modules/svg-pathdata/lib/SVGPathData.module.js";
+import { SVGPathData } from "../../node_modules/svg-pathdata/dist/SVGPathData.js";
 import { createDocument } from "./document.js";
 import { DEFAULT_LAYER } from "./layers.js";
 // Imported layers always start as engraving; the user can change the operation afterwards.

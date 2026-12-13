@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createTextOutlinePathData } from "../src/core/text-to-path.js";
-import { SVGPathData } from "../node_modules/svg-pathdata/lib/SVGPathData.module.js";
+import { SVGPathData } from "../node_modules/svg-pathdata/dist/SVGPathData.js";
 
 test("OpenType text conversion creates filled vector outlines for each editor font family", () => {
   for (const fontFamily of ["sans-serif", "serif", "monospace"]) {

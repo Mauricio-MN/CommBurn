@@ -1,4 +1,4 @@
-import { SVGPathData } from "../../node_modules/svg-pathdata/lib/SVGPathData.module.js";
+import { SVGPathData } from "../../node_modules/svg-pathdata/dist/SVGPathData.js";
 import { CommBurnRangeError } from "./i18n.js";
 // Width / height of a vector path's own geometry, before the object was stretched; null when it has no area.
 export function pathAspectRatio(pathData) {

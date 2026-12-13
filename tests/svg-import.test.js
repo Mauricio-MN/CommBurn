@@ -739,3 +739,23 @@ test("embedded raster images survive SVG import, export, and re-import", () => {
   const reimported = importSvg(exported, { layerId: layer.id, forceLayerId: layer.id, fallbackLayer: layer, idPrefix: "svg-2" });
   assert.equal(reimported.elements.filter((element) => element.type === "image").length, 1);
 });
+
+test("SVG import converts a rotated arc to cubics ending at the arc endpoint", () => {
+  // Regression: svg-pathdata 6.x converted rotated arcs wrong (the cubics did
+  // not even end at the endpoint); 9.x fixes it. Approved by Maurício on
+  // 2026-12-13 as an announced behavior correction.
+  const imported = importSvg(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+      <path d="M10 40 A30 20 30 1 1 70 40"/>
+    </svg>`, { layerId: "layer-cut", idPrefix: "arc" });
+  const [element] = imported.elements;
+  const numbers = element.pathData.match(/-?\d+\.?\d*(?:e-?\d+)?/gi).map(Number);
+  const endX = element.xMm + numbers[numbers.length - 2];
+  const endY = element.yMm + numbers[numbers.length - 1];
+  assert.ok(Math.abs(endX - 70) < 1e-9, `arc ends at x=${endX}, expected 70`);
+  assert.ok(Math.abs(endY - 40) < 1e-9, `arc ends at y=${endY}, expected 40`);
+  const startX = element.xMm + numbers[0];
+  const startY = element.yMm + numbers[1];
+  assert.ok(Math.abs(startX - 10) < 1e-9, `arc starts at x=${startX}, expected 10`);
+  assert.ok(Math.abs(startY - 40) < 1e-9, `arc starts at y=${startY}, expected 40`);
+});

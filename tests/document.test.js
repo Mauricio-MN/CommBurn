@@ -306,7 +306,7 @@ test("SVG renders configurable ellipses, lines, and object transforms", () => {
 });
 
 test("SVG paths remain editable, metric, and honor origin inversion", async () => {
-  const { SVGPathData } = await import("../node_modules/svg-pathdata/lib/SVGPathData.module.js");
+  const { SVGPathData } = await import("../node_modules/svg-pathdata/dist/SVGPathData.js");
   const pathData = new SVGPathData("M 0 0 L 10 0 L 10 5 Z").encode();
   const svg = renderSvg({
     widthMm: 40,

@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -52,13 +52,14 @@ for (const [from, to] of androidReplacements) {
 }
 writeFileSync(indexPath, androidHtml);
 
-const pathdataDir = join(root, "node_modules/svg-pathdata/lib");
+// svg-pathdata 9 ships ESM under dist/, including a transformers/ subfolder
+// that SVGPathDataTransformer imports, so copy the .js files recursively.
+const pathdataDir = join(root, "node_modules/svg-pathdata/dist");
 if (existsSync(pathdataDir)) {
-  const target = join(www, "node_modules/svg-pathdata/lib");
-  mkdirSync(target, { recursive: true });
-  for (const name of readdirSync(pathdataDir).filter((file) => file.endsWith(".js"))) {
-    cpSync(join(pathdataDir, name), join(target, name));
-  }
+  cpSync(pathdataDir, join(www, "node_modules/svg-pathdata/dist"), {
+    recursive: true,
+    filter: (source) => !source.endsWith(".d.ts") && !source.endsWith(".js.map") && !source.includes("/dist/tests")
+  });
 }
 
 console.log(`Built ${www}`);

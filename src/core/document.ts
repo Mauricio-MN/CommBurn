@@ -6,7 +6,7 @@ import { decodeRaster, rasterLevels, rasterRowRuns, RASTER_MAX_PIXELS } from "./
 import type { EncodedRaster, RasterMode } from "./raster-engrave.js";
 import { patternFillPaths } from "./pattern-fill.js";
 import type { PatternFillAlgorithm } from "./pattern-fill.js";
-import { SVGPathData } from "../../node_modules/svg-pathdata/lib/SVGPathData.module.js";
+import { SVGPathData } from "../../node_modules/svg-pathdata/dist/SVGPathData.js";
 
 // Rotation and skew of one element, in degrees around its centre
 // (text elements rotate around their pen origin instead).

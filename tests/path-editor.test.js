@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SVGPathData } from "../node_modules/svg-pathdata/lib/SVGPathData.module.js";
+import { SVGPathData } from "../node_modules/svg-pathdata/dist/SVGPathData.js";
 import { encodeEditablePath, normalizeEditablePath } from "../src/ui/path-editor.js";
 
 test("path editor normalizes relative, arc, and smooth commands into editable cubic anchors", () => {
