@@ -1,4 +1,4 @@
-import { createDocument, jobStartSettings, planGrblJob } from "./core/document.js";
+import { createDocument, planGrblJob } from "./core/document.js";
 import { createI18n } from "./core/i18n.js";
 import { ImageEditor as RasterImageEditor } from "../node_modules/@jodit/image-editor/dist/jodit-image-editor.js";
 import { DocumentHistory } from "./ui/history.js";
@@ -29,6 +29,7 @@ import { createAppShell } from "./ui/app-shell.js";
 import { createActionWiring } from "./ui/action-wiring.js";
 import { createMachineControls } from "./ui/machine-controls.js";
 import { createMachineSession } from "./ui/machine-session.js";
+import { createMachinePlanning } from "./ui/machine-planning.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -446,77 +447,19 @@ const documentIo = createDocumentIo({
 });
 const { addText, addShape, exportSvg, saveProject, importSvgFile, importProjectFile } = documentIo;
 
-function machineMaxSpindleSpeed(allowDefaultSmax = false) {
-  const inputValue = Number(byId("machine-smax").value);
-  if (Number.isFinite(inputValue) && inputValue > 0) return inputValue;
-  if (allowDefaultSmax) return SIMULATOR_MAX_SPINDLE_SPEED;
-  return numberFrom(byId("machine-smax"), "Velocidade máxima S", Number.MIN_VALUE);
-}
-
-const rasterCache = new Map();
-
-async function decodeImageGray(element, spacingMm) {
-  const widthPx = Math.max(1, Math.min(2000, Math.round(element.widthMm / spacingMm)));
-  const heightPx = Math.max(1, Math.min(2000, Math.round(element.heightMm / spacingMm)));
-  const key = `${element.id}|${element.imageDataUri.length}|${widthPx}x${heightPx}`;
-  if (rasterCache.has(key)) return { key, raster: rasterCache.get(key) };
-  const image = new Image();
-  image.src = element.imageDataUri;
-  await image.decode();
-  const canvas = document.createElement("canvas");
-  canvas.width = widthPx;
-  canvas.height = heightPx;
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  context.fillStyle = "#fff";
-  context.fillRect(0, 0, widthPx, heightPx);
-  context.drawImage(image, 0, 0, widthPx, heightPx);
-  const { data } = context.getImageData(0, 0, widthPx, heightPx);
-  const gray = new Uint8Array(widthPx * heightPx);
-  for (let index = 0; index < gray.length; index += 1) {
-    gray[index] = Math.round(0.299 * data[index * 4] + 0.587 * data[index * 4 + 1] + 0.114 * data[index * 4 + 2]);
-  }
-  let binary = "";
-  for (let index = 0; index < gray.length; index += 8192) binary += String.fromCharCode(...gray.subarray(index, index + 8192));
-  const raster = { widthPx, heightPx, gray: btoa(binary) };
-  rasterCache.set(key, raster);
-  return { key, raster };
-}
-
 let currentRasters = {};
-
-async function prepareRasters(documentModel = readDocument()) {
-  const rasters = {};
-  for (const element of documentModel.elements) {
-    if (element.type !== "image") continue;
-    const layer = documentModel.layers.find(({ id }) => id === element.layerId);
-    if (!layer?.enabled) continue;
-    try {
-      rasters[element.id] = (await decodeImageGray(element, Math.max(0.05, layer.fillSpacingMm))).raster;
-    } catch {
-      // The planner reports the unsupported image with its stable error code.
-    }
-  }
-  currentRasters = rasters;
-  return rasters;
-}
-
-function readJobPlacement() {
-  const workCoordinateSystem = byId("work-system").value;
-  return {
-    rasters: currentRasters,
-    imageMode: byId("image-mode").value,
-    ...jobStartSettings(byId("start-mode").value, byId("start-anchor").value),
-    ...(workCoordinateSystem ? { workCoordinateSystem } : {})
-  };
-}
-
-function createMachinePlan({ allowDefaultSmax = false, documentModel = readDocument() } = {}) {
-  return planGrblJob(documentModel, {
-    maxSpindleSpeed: machineMaxSpindleSpeed(allowDefaultSmax),
-    ...controllerJobSettings(),
-    ...readJobPlacement()
-  });
-}
+const machinePlanning = createMachinePlanning({
+  get byId() { return byId; },
+  get controllerJobSettings() { return controllerJobSettings; },
+  get currentRasters() { return currentRasters; },
+  set currentRasters(value) { currentRasters = value; },
+  get downloadFile() { return downloadFile; },
+  get numberFrom() { return numberFrom; },
+  get readDocument() { return readDocument; },
+  get showNotice() { return showNotice; },
+  get SIMULATOR_MAX_SPINDLE_SPEED() { return SIMULATOR_MAX_SPINDLE_SPEED; }
+});
+const { machineMaxSpindleSpeed, prepareRasters, readJobPlacement, createMachinePlan, exportGcode } = machinePlanning;
 
 const machineSimulationView = createMachineSimulationView({
   get FieldValidationError() { return FieldValidationError; },
@@ -622,13 +565,6 @@ const presentationController = createPresentationController({
   get widthInput() { return widthInput; }
 });
 const { finishPresentation, beginPresentation, restartPresentation, togglePresentationPlayback } = presentationController;
-async function exportGcode() {
-  await prepareRasters();
-  const plan = createMachinePlan();
-  downloadFile(plan.gcode, "commburn-trabalho.gcode", "text/plain;charset=utf-8");
-  showNotice("G-code GRBL exportado. Confira a origem e os limites da máquina antes de executar.");
-}
-
 const imageVectorizer = createImageVectorizer({
   get FieldValidationError() { return FieldValidationError; },
   get activeLayerId() { return activeLayerId; },
