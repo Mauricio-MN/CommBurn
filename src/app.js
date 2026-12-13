@@ -6,8 +6,6 @@ import { ImageEditor as RasterImageEditor } from "../node_modules/@jodit/image-e
 
 import { DocumentHistory } from "./ui/history.js";
 
-import { installTooltips } from "./ui/tooltips.js";
-
 import { PathEditor } from "./ui/path-editor.js";
 
 import { loadDesktopPlugins } from "./ui/plugins.js";
@@ -39,6 +37,7 @@ import { createEditorWiring } from "./ui/editor-wiring.js";
 import { createJobMarkers } from "./ui/job-markers.js";
 import { createMachineSimulationView } from "./ui/machine-simulation-view.js";
 import { createAppShell } from "./ui/app-shell.js";
+import { createActionWiring } from "./ui/action-wiring.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -1144,80 +1143,37 @@ const editorWiring = createEditorWiring({
   get zoomResetButton() { return zoomResetButton; }
 });
 const { toolbar } = editorWiring;
-installTooltips();
-projectNameInput.addEventListener("input", () => {
-  projectNameIsUserValue = true;
+createActionWiring({
+  get FieldValidationError() { return FieldValidationError; },
+  get addDocumentTab() { return addDocumentTab; },
+  get applyInterfaceLocale() { return applyInterfaceLocale; },
+  get beginPresentation() { return beginPresentation; },
+  get byId() { return byId; },
+  get exportGcode() { return exportGcode; },
+  get exportSvg() { return exportSvg; },
+  get finishPresentation() { return finishPresentation; },
+  get formatError() { return formatError; },
+  get i18n() { return i18n; },
+  get importProjectFile() { return importProjectFile; },
+  get importSvgFile() { return importSvgFile; },
+  get languageSelect() { return languageSelect; },
+  get openImageEditor() { return openImageEditor; },
+  get presentationActive() { return presentationActive; },
+  set presentationActive(value) { presentationActive = value; },
+  get presentationInternalClose() { return presentationInternalClose; },
+  set presentationInternalClose(value) { presentationInternalClose = value; },
+  get projectNameInput() { return projectNameInput; },
+  get projectNameIsUserValue() { return projectNameIsUserValue; },
+  set projectNameIsUserValue(value) { projectNameIsUserValue = value; },
+  get rasterPreview() { return rasterPreview; },
+  get resizeBoard() { return resizeBoard; },
+  get restartPresentation() { return restartPresentation; },
+  get saveProject() { return saveProject; },
+  get showMachinePreview() { return showMachinePreview; },
+  get showNotice() { return showNotice; },
+  get stage() { return stage; },
+  get togglePresentationPlayback() { return togglePresentationPlayback; }
 });
-languageSelect.addEventListener("change", () => {
-  i18n.setLocale(languageSelect.value);
-  try { localStorage.setItem("commburn.locale", i18n.locale); } catch {}
-  applyInterfaceLocale();
-});
-applyInterfaceLocale();
-new ResizeObserver(() => {
-  resizeBoard();
-  rasterPreview.updateSelectionScale();
-}).observe(stage);
-
-for (const button of document.querySelectorAll('[data-action="new"]')) button.addEventListener("click", addDocumentTab);
-for (const button of document.querySelectorAll('[data-action="import-svg"]')) {
-  button.addEventListener("click", () => byId("svg-file-input").click());
-}
-byId("svg-file-input").addEventListener("change", async (event) => {
-  try {
-    const file = event.target.files[0];
-    if (!file) return;
-    if (file?.type === "image/svg+xml" || file?.name.toLowerCase().endsWith(".svg")) {
-      await importSvgFile(file);
-    } else if (file?.type === "application/json" || file?.name.toLowerCase().endsWith(".json")) {
-      await importProjectFile(file);
-    } else {
-      await openImageEditor(file);
-    }
-  } catch (error) {
-    showNotice(error);
-  } finally {
-    event.target.value = "";
-  }
-});
-for (const button of document.querySelectorAll('[data-action="export"]')) button.addEventListener("click", () => {
-  try { exportSvg(); } catch (error) { showNotice(error); }
-});
-for (const button of document.querySelectorAll('[data-action="export-project"], [data-action="save-project"]')) button.addEventListener("click", () => {
-  saveProject().catch((error) => showNotice(error));
-});
-for (const button of document.querySelectorAll('[data-action="preview-machine"]')) {
-  button.addEventListener("click", showMachinePreview);
-}
-byId("preview-machine-job").addEventListener("click", showMachinePreview);
-for (const button of document.querySelectorAll('[data-action="export-gcode"]')) {
-  button.addEventListener("click", async () => {
-    try { await exportGcode(); } catch (error) {
-      showNotice(error instanceof FieldValidationError
-        ? error
-        : `Não foi possível exportar G-code: ${formatError(error)}`);
-    }
-  });
-}
-byId("machine-preview-dialog").querySelector(".dialog-close").addEventListener("click", () => byId("machine-preview-dialog").close());
-byId("start-presentation").addEventListener("click", beginPresentation);
-byId("presentation-exit").addEventListener("click", finishPresentation);
-byId("presentation-restart").addEventListener("click", restartPresentation);
-byId("presentation-toggle").addEventListener("click", togglePresentationPlayback);
-byId("machine-preview-dialog").addEventListener("close", () => {
-  if (presentationInternalClose) {
-    presentationInternalClose = false;
-  } else if (presentationActive) {
-    finishPresentation();
-  }
-});
-document.addEventListener("keydown", (event) => {
-  if (!presentationActive || event.target.closest?.("#presentation-card")) return;
-  if (event.key === "Tab" || event.key === "Shift" || event.key === "Enter" || event.key === " ") return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  if (event.key === "Escape") finishPresentation();
-}, true);
 byId("refresh-ports").addEventListener("click", async () => {
   try {
     const { warning, count } = await refreshPorts();
