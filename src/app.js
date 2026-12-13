@@ -1,14 +1,12 @@
-import { createDocument, planGrblJob } from "./core/document.js";
+import { createDocument } from "./core/document.js";
 import { createI18n } from "./core/i18n.js";
 import { ImageEditor as RasterImageEditor } from "../node_modules/@jodit/image-editor/dist/jodit-image-editor.js";
 import { DocumentHistory } from "./ui/history.js";
 import { PathEditor } from "./ui/path-editor.js";
 import { loadDesktopPlugins } from "./ui/plugins.js";
-import { machineAreaFromSettings } from "./machine/grbl.js";
 import { ZOOM_DEFAULT } from "./ui/zoom.js";
 import enCatalog from "./locales/en.js";
 import ptBrCatalog from "./locales/pt-BR.js";
-import { setPlaybackRapidMmPerMinute } from "./ui/machine-preview.js";
 import { createEditorUtils } from "./ui/editor-utils.js";
 import { createDocumentControls } from "./ui/document-controls.js";
 import { createStage } from "./ui/stage.js";
@@ -30,6 +28,7 @@ import { createActionWiring } from "./ui/action-wiring.js";
 import { createMachineControls } from "./ui/machine-controls.js";
 import { createMachineSession } from "./ui/machine-session.js";
 import { createMachinePlanning } from "./ui/machine-planning.js";
+import { createMachineWiring } from "./ui/machine-wiring.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -838,217 +837,62 @@ createActionWiring({
   get stage() { return stage; },
   get togglePresentationPlayback() { return togglePresentationPlayback; }
 });
-byId("refresh-ports").addEventListener("click", async () => {
-  try {
-    const { warning, count } = await refreshPorts();
-    showNotice(warning ?? i18n.t(count ? "ui.machine.portsUpdated" : "ui.machine.noPorts"));
-  } catch (error) {
-    showNotice(error);
-  }
+createMachineWiring({
+  get byId() { return byId; },
+  get connectButton() { return connectButton; },
+  get controllerJobSettings() { return controllerJobSettings; },
+  get controllerJogAxes() { return controllerJogAxes; },
+  set controllerJogAxes(value) { controllerJogAxes = value; },
+  get controllerLaserMode() { return controllerLaserMode; },
+  set controllerLaserMode(value) { controllerLaserMode = value; },
+  get controllerMotionSettings() { return controllerMotionSettings; },
+  set controllerMotionSettings(value) { controllerMotionSettings = value; },
+  get currentDocument() { return currentDocument; },
+  get disconnectButton() { return disconnectButton; },
+  get drawJobMarkers() { return drawJobMarkers; },
+  get formatError() { return formatError; },
+  get getJogCoordinateFrame() { return getJogCoordinateFrame; },
+  get heightInput() { return heightInput; },
+  get i18n() { return i18n; },
+  get keepScrollPositions() { return keepScrollPositions; },
+  get machineApi() { return machineApi; },
+  get machineBusy() { return machineBusy; },
+  set machineBusy(value) { machineBusy = value; },
+  get machineConnected() { return machineConnected; },
+  set machineConnected(value) { machineConnected = value; },
+  get machineJobPaused() { return machineJobPaused; },
+  set machineJobPaused(value) { machineJobPaused = value; },
+  get machineJobStopRequested() { return machineJobStopRequested; },
+  set machineJobStopRequested(value) { machineJobStopRequested = value; },
+  get machineJogButtons() { return machineJogButtons; },
+  get machineJogDirection() { return machineJogDirection; },
+  get machineJogFeed() { return machineJogFeed; },
+  get machineJogPending() { return machineJogPending; },
+  set machineJogPending(value) { machineJogPending = value; },
+  get machineMaxSpindleSpeed() { return machineMaxSpindleSpeed; },
+  get machineResetFailed() { return machineResetFailed; },
+  set machineResetFailed(value) { machineResetFailed = value; },
+  get machineSimulation() { return machineSimulation; },
+  set machineSimulation(value) { machineSimulation = value; },
+  get missingFontElementIds() { return missingFontElementIds; },
+  get pollMachineJob() { return pollMachineJob; },
+  get prepareRasters() { return prepareRasters; },
+  get readDocument() { return readDocument; },
+  get readJobPlacement() { return readJobPlacement; },
+  get refreshPorts() { return refreshPorts; },
+  get renderDocumentFields() { return renderDocumentFields; },
+  get reportControllerSettings() { return reportControllerSettings; },
+  get safetyCheckbox() { return safetyCheckbox; },
+  get serialPathInput() { return serialPathInput; },
+  get setMachineState() { return setMachineState; },
+  get showMachineSimulation() { return showMachineSimulation; },
+  get showNotice() { return showNotice; },
+  get simulateMachineButton() { return simulateMachineButton; },
+  get startMachineButton() { return startMachineButton; },
+  get startMachinePolling() { return startMachinePolling; },
+  get updateMachineControls() { return updateMachineControls; },
+  get widthInput() { return widthInput; }
 });
-byId("discovered-ports").addEventListener("change", (event) => {
-  if (event.target.value) serialPathInput.value = event.target.value;
-});
-connectButton.addEventListener("click", async () => {
-  try {
-    if (!serialPathInput.value.trim()) throw new Error("Informe o caminho da porta serial.");
-    const selectedBaudRate = byId("baud-rate").value;
-    const result = await machineApi("/api/connect", "POST", {
-      path: serialPathInput.value.trim(),
-      baudRate: selectedBaudRate === "auto" ? "auto" : Number(selectedBaudRate)
-    });
-    machineConnected = result.connected;
-    machineSimulation = false;
-    machineJogPending = false;
-    machineResetFailed = false;
-    if (result.autoDetected) byId("baud-rate").value = String(result.baudRate);
-    byId("machine-smax").value = "";
-    setMachineState("ui.machine.connectedAt", () => ({ path: result.path, baud: i18n.t(result.autoDetected ? "ui.machine.baudDetected" : "ui.machine.baudSelected", { rate: result.baudRate }) }));
-    reportControllerSettings(result);
-    updateMachineControls();
-  } catch (error) {
-    setMachineState("ui.machine.connectionFailure", () => ({ error: formatError(error) }));
-    showNotice(error);
-  }
-});
-byId("read-machine-settings").addEventListener("click", async () => {
-  try {
-    const result = await machineApi("/api/settings", "POST", {});
-    reportControllerSettings(result);
-  } catch (error) {
-    reportControllerSettings({ settingsRead: false, settingsError: formatError(error) });
-  }
-});
-// $130 and $131 are the maximum travel in mm. Only the bed size changes; origin and axis direction stay user-controlled.
-byId("read-machine-area").addEventListener("click", async () => {
-  try {
-    const { settings, settingsError } = await machineApi("/api/settings", "POST", {});
-    const area = machineAreaFromSettings(settings);
-    if (!area) {
-      showNotice(settingsError ?? i18n.t("ui.machine.areaInvalid"));
-      return;
-    }
-    widthInput.value = String(area.widthMm);
-    heightInput.value = String(area.heightMm);
-    renderDocumentFields(true);
-    showNotice(i18n.t("ui.machine.areaRead", { width: area.widthMm, height: area.heightMm }));
-  } catch (error) {
-    showNotice(formatError(error));
-  }
-});
-simulateMachineButton.addEventListener("click", async () => {
-  try {
-    const result = await machineApi("/api/simulate-connect", "POST", {});
-    machineConnected = result.connected;
-    machineSimulation = result.simulated;
-    controllerMotionSettings = null;
-    controllerJogAxes = [];
-    machineJogPending = false;
-    machineResetFailed = false;
-    setMachineState("ui.machine.simulatedConnected");
-    updateMachineControls();
-  } catch (error) {
-    setMachineState("ui.machine.simulationFailure", () => ({ error: formatError(error) }));
-    showNotice(error);
-  }
-});
-disconnectButton.addEventListener("click", async () => {
-  try {
-    await machineApi("/api/disconnect", "POST", {});
-    machineConnected = false;
-    machineSimulation = false;
-    machineResetFailed = false;
-    machineJogPending = false;
-    controllerLaserMode = null;
-    controllerMotionSettings = null;
-    controllerJogAxes = [];
-    setPlaybackRapidMmPerMinute(null);
-    setMachineState("ui.machine.disconnected");
-    updateMachineControls();
-  } catch (error) {
-    showNotice(error);
-  }
-});
-safetyCheckbox.addEventListener("change", updateMachineControls);
-byId("laser-power-mode").addEventListener("change", updateMachineControls);
-for (const button of machineJogButtons) button.addEventListener("click", async () => {
-  const axis = button.dataset.jogAxis;
-  const axisSettings = controllerJogAxes.find((candidate) => candidate.axis === axis);
-  const feedMmPerMinute = Number(machineJogFeed.value);
-  if (!axisSettings || !Number.isFinite(feedMmPerMinute) || feedMmPerMinute < 10) {
-    showNotice(i18n.t("ui.machine.jogFeedMinimum"));
-    return;
-  }
-  if (feedMmPerMinute > axisSettings.maxFeedMmPerMinute) {
-    showNotice(i18n.t("ui.machine.jogFeedLimit", {
-      axis,
-      max: axisSettings.maxFeedMmPerMinute.toFixed(1)
-    }));
-    return;
-  }
-  const distanceMm = Number(byId("machine-jog-step").value) * machineJogDirection(button, getJogCoordinateFrame());
-  machineJogPending = true;
-  byId("machine-jog-status").textContent = i18n.t("ui.machine.jogMoving", {
-    axis,
-    distance: distanceMm.toFixed(1)
-  });
-  updateMachineControls();
-  try {
-    await machineApi("/api/jog", "POST", {
-      axis,
-      distanceMm,
-      feedMmPerMinute,
-      safetyConfirmed: safetyCheckbox.checked
-    });
-    byId("machine-jog-status").textContent = i18n.t("ui.machine.jogComplete", {
-      axis,
-      distance: distanceMm.toFixed(1)
-    });
-  } catch (error) {
-    byId("machine-jog-status").textContent = i18n.t("ui.machine.jogUnavailable");
-    showNotice(error);
-  } finally {
-    machineJogPending = false;
-    updateMachineControls();
-  }
-});
-// Placement options do not change the document, so only the markers are redrawn and the sidebar keeps its scroll.
-function refreshPlacement() {
-  keepScrollPositions(() => {
-    updateMachineControls();
-    drawJobMarkers(currentDocument);
-  });
-}
-byId("start-mode").addEventListener("change", () => {
-  byId("start-anchor-field").hidden = byId("start-mode").value !== "head";
-  refreshPlacement();
-});
-byId("start-anchor-field").hidden = byId("start-mode").value !== "head";
-for (const id of ["show-job-markers", "start-anchor", "work-system"]) byId(id).addEventListener("change", refreshPlacement);
-byId("read-position").addEventListener("click", async () => {
-  try {
-    const { position } = await machineApi("/api/position");
-    const format = (value) => value === undefined || value === null ? "?" : value.toFixed(3);
-    byId("machine-position").textContent = position?.work
-      ? i18n.t("ui.machine.positionRead", { mx: format(position.machine?.xMm), my: format(position.machine?.yMm), wx: format(position.work.xMm), wy: format(position.work.yMm) })
-      : i18n.t("ui.machine.positionMachineOnly", { mx: format(position?.machine?.xMm), my: format(position?.machine?.yMm) });
-  } catch (error) {
-    showNotice(error);
-  }
-});
-byId("set-zero").addEventListener("click", async () => {
-  try {
-    const system = byId("work-system").value || "G54";
-    await machineApi("/api/set-zero", "POST", { slot: Number(system.slice(1)) - 53 });
-    showNotice(i18n.t("ui.machine.zeroSet", { slot: system }));
-  } catch (error) {
-    showNotice(error);
-  }
-});
-byId("home-machine").addEventListener("click", async () => {
-  try {
-    if (!window.confirm(i18n.t("ui.machine.homeConfirm"))) return;
-    await machineApi("/api/home", "POST", { confirmed: true });
-    showNotice(i18n.t("ui.machine.homed"));
-  } catch (error) {
-    showNotice(error);
-  }
-});
-byId("machine-smax").addEventListener("input", updateMachineControls);
-startMachineButton.addEventListener("click", async () => {
-  try {
-    if (missingFontElementIds.size > 0) throw new Error(i18n.t("ui.machine.missingFontBlocked", { count: missingFontElementIds.size }));
-    if (!machineSimulation && !safetyCheckbox.checked) throw new Error(i18n.t("ui.machine.confirmSafety"));
-    if (!machineSimulation && byId("laser-power-mode").value === "M4" && controllerLaserMode !== 1) {
-      throw new Error(i18n.t(controllerLaserMode === 0 ? "ui.machine.powerModeDisabled" : "ui.machine.powerModeUnknown"));
-    }
-    const documentModel = readDocument();
-    await prepareRasters(documentModel);
-    const settings = { maxSpindleSpeed: machineMaxSpindleSpeed(machineSimulation), ...controllerJobSettings(), ...readJobPlacement() };
-    const plan = planGrblJob(documentModel, settings);
-    const result = await machineApi("/api/job", "POST", {
-      safetyConfirmed: safetyCheckbox.checked,
-      document: documentModel,
-      settings
-    });
-    machineBusy = true;
-    machineJobPaused = false;
-    machineJobStopRequested = false;
-    setMachineState(machineSimulation ? "ui.machine.simulationAccepted" : "ui.machine.jobAccepted", { lines: result.lines });
-    showMachineSimulation(plan, documentModel, result.lines, { live: true, simulated: machineSimulation });
-    updateMachineControls();
-    startMachinePolling();
-    await pollMachineJob();
-  } catch (error) {
-    if (error.code === "grbl.laserModeRequired" || error.code === "grbl.laserModeQueryFailed") {
-      controllerLaserMode = null;
-      updateMachineControls();
-    }
-    setMachineState("ui.machine.rejected", () => ({ error: formatError(error) }));
-    showNotice(error);
-  }
-});
-
 await Promise.all(["CommBurn Sans", "CommBurn Serif", "CommBurn Mono"].map((family) => document.fonts.load(`16px "${family}"`)));
 renderPreview();
 updateMachineControls();
