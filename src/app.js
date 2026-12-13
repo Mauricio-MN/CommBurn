@@ -55,6 +55,7 @@ import { createImageEditor } from "./ui/image-editor.js";
 import { createImageVectorizer } from "./ui/image-vectorizer.js";
 import { createInspectorFields } from "./ui/inspector-fields.js";
 import { createSelectionOps } from "./ui/selection-ops.js";
+import { createDocumentTabs } from "./ui/document-tabs.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -1548,151 +1549,45 @@ const selectionOps = createSelectionOps({
   get syncInspector() { return syncInspector; }
 });
 const { showObjectContextMenu, moveSelectionToLayer, removeSelectedObject, copySelectedObjects, pasteCopiedObjects, duplicateSelectedObject, duplicateLayer } = selectionOps;
-function restoreDocument(snapshot) {
-  currentDocument = createDocument(snapshot);
-  widthInput.value = currentDocument.widthMm;
-  heightInput.value = currentDocument.heightMm;
-  setOrigin(currentDocument.origin);
-  if (!currentDocument.layers.some((layer) => layer.id === activeLayerId)) activeLayerId = currentDocument.layers[0].id;
-  selectedIds = selectedIds.filter((id) => currentDocument.elements.some((element) => element.id === id));
-  selectedId = selectedIds.at(-1) ?? null;
-  syncInspector();
-  renderPreview();
-  renderSaveState();
-}
-
-// Job placement belongs to each tab; machine settings such as the S-max stay global.
-const DEFAULT_PLACEMENT = Object.freeze({ startMode: "absolute", startAnchor: "top-left", workSystem: "", imageMode: "grayscale" });
-
-function readPlacementControls() {
-  return {
-    startMode: byId("start-mode").value,
-    startAnchor: startAnchorInput.value,
-    workSystem: byId("work-system").value,
-    imageMode: byId("image-mode").value
-  };
-}
-
-function applyPlacementControls(placement) {
-  byId("start-mode").value = placement.startMode;
-  setStartAnchor(placement.startAnchor);
-  byId("work-system").value = placement.workSystem;
-  byId("image-mode").value = placement.imageMode;
-  byId("start-anchor-field").hidden = placement.startMode !== "head";
-}
-
-function captureDocumentTabState() {
-  return {
-    document: currentDocument,
-    history,
-    layerNames: [...generatedLayerNames],
-    activeLayerId,
-    selectedIds: [...selectedIds],
-    projectName: projectNameInput.value,
-    projectNameIsUserValue,
-    placement: readPlacementControls()
-  };
-}
-
-function applyDocumentTabState(state) {
-  history = state.history;
-  generatedLayerNames.clear();
-  for (const [id, value] of state.layerNames) generatedLayerNames.set(id, value);
-  activeLayerId = state.activeLayerId;
-  selectedIds = [...state.selectedIds];
-  projectNameInput.value = state.projectName;
-  projectNameIsUserValue = state.projectNameIsUserValue;
-  applyPlacementControls(state.placement);
-  restoreDocument(state.document);
-  renderLayers();
-}
-
-function documentTabsBusy({ allowMachineBusy = false } = {}) {
-  if ((!allowMachineBusy && machineBusy) || presentationActive) {
-    showNotice(i18n.t("ui.tabs.busy"));
-    return true;
-  }
-  return false;
-}
-
-function switchDocumentTab(id) {
-  if (id === activeDocumentTabId || documentTabsBusy({ allowMachineBusy: true })) return;
-  const target = documentTabs.find((tab) => tab.id === id);
-  documentTabs.find((tab) => tab.id === activeDocumentTabId).state = captureDocumentTabState();
-  activeDocumentTabId = id;
-  applyDocumentTabState(target.state);
-  renderDocumentTabs();
-}
-
-function addDocumentTab() {
-  if (documentTabsBusy({ allowMachineBusy: true })) return;
-  documentTabs.find((tab) => tab.id === activeDocumentTabId).state = captureDocumentTabState();
-  documentTabSequence += 1;
-  documentTabs.push({ id: `tab-${documentTabSequence}`, state: null });
-  activeDocumentTabId = `tab-${documentTabSequence}`;
-  history = new DocumentHistory(createDocument({ widthMm: 180, heightMm: 120 }));
-  newDocument();
-  renderDocumentTabs();
-}
-
-function closeDocumentTab(id) {
-  if (documentTabs.length === 1 || documentTabsBusy()) return;
-  const index = documentTabs.findIndex((tab) => tab.id === id);
-  const isActive = id === activeDocumentTabId;
-  const state = isActive ? captureDocumentTabState() : documentTabs[index].state;
-  if (state.document.elements.length > 0 && !window.confirm(i18n.t("ui.tabs.closeConfirm"))) return;
-  documentTabs.splice(index, 1);
-  if (isActive) {
-    const next = documentTabs[Math.max(0, index - 1)];
-    activeDocumentTabId = next.id;
-    applyDocumentTabState(next.state);
-  }
-  renderDocumentTabs();
-}
-
-const documentTabsElement = byId("document-tabs");
-
-function renderDocumentTabs() {
-  const tabNodes = documentTabs.map((tab) => {
-    const isActive = tab.id === activeDocumentTabId;
-    const label = isActive ? projectNameInput.value : tab.state.projectName;
-    const wrapper = document.createElement("div");
-    wrapper.className = `document-tab${isActive ? " is-active" : ""}`;
-    const select = document.createElement("button");
-    select.type = "button";
-    select.className = "document-tab-select";
-    select.dataset.tabId = tab.id;
-    select.setAttribute("aria-pressed", String(isActive));
-    select.textContent = label;
-    wrapper.append(select);
-    if (documentTabs.length > 1) {
-      const close = document.createElement("button");
-      close.type = "button";
-      close.className = "document-tab-close";
-      close.dataset.closeTabId = tab.id;
-      close.setAttribute("aria-label", i18n.t("ui.tabs.close", { name: label }));
-      close.textContent = "×";
-      wrapper.append(close);
-    }
-    return wrapper;
-  });
-  const addButton = document.createElement("button");
-  addButton.type = "button";
-  addButton.className = "document-tab-add";
-  addButton.id = "add-document-tab";
-  addButton.textContent = i18n.t("ui.tabs.new");
-  documentTabsElement.replaceChildren(...tabNodes, addButton);
-}
-
-documentTabsElement.addEventListener("click", (event) => {
-  const closeId = event.target.closest("[data-close-tab-id]")?.dataset.closeTabId;
-  if (closeId) return closeDocumentTab(closeId);
-  const selectId = event.target.closest("[data-tab-id]")?.dataset.tabId;
-  if (selectId) return switchDocumentTab(selectId);
-  if (event.target.closest("#add-document-tab")) addDocumentTab();
+const documentTabsModule = createDocumentTabs({
+  get activeDocumentTabId() { return activeDocumentTabId; },
+  set activeDocumentTabId(value) { activeDocumentTabId = value; },
+  get activeLayerId() { return activeLayerId; },
+  set activeLayerId(value) { activeLayerId = value; },
+  get byId() { return byId; },
+  get currentDocument() { return currentDocument; },
+  set currentDocument(value) { currentDocument = value; },
+  get documentTabSequence() { return documentTabSequence; },
+  set documentTabSequence(value) { documentTabSequence = value; },
+  get documentTabs() { return documentTabs; },
+  get generatedLayerNames() { return generatedLayerNames; },
+  get heightInput() { return heightInput; },
+  get history() { return history; },
+  set history(value) { history = value; },
+  get i18n() { return i18n; },
+  get machineBusy() { return machineBusy; },
+  set machineBusy(value) { machineBusy = value; },
+  get newDocument() { return newDocument; },
+  get presentationActive() { return presentationActive; },
+  set presentationActive(value) { presentationActive = value; },
+  get projectNameInput() { return projectNameInput; },
+  get projectNameIsUserValue() { return projectNameIsUserValue; },
+  set projectNameIsUserValue(value) { projectNameIsUserValue = value; },
+  get renderLayers() { return renderLayers; },
+  get renderPreview() { return renderPreview; },
+  get renderSaveState() { return renderSaveState; },
+  get selectedId() { return selectedId; },
+  set selectedId(value) { selectedId = value; },
+  get selectedIds() { return selectedIds; },
+  set selectedIds(value) { selectedIds = value; },
+  get setOrigin() { return setOrigin; },
+  get setStartAnchor() { return setStartAnchor; },
+  get showNotice() { return showNotice; },
+  get startAnchorInput() { return startAnchorInput; },
+  get syncInspector() { return syncInspector; },
+  get widthInput() { return widthInput; }
 });
-projectNameInput.addEventListener("input", () => renderDocumentTabs());
-
+const { restoreDocument, DEFAULT_PLACEMENT, applyPlacementControls, addDocumentTab, renderDocumentTabs } = documentTabsModule;
 function showShortcuts() {
   const list = byId("shortcuts-list");
   list.replaceChildren(...SHORTCUTS.map(({ keys, translationKey, toolId }) => {
