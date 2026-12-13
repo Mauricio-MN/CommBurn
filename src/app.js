@@ -14,13 +14,9 @@ import { loadDesktopPlugins } from "./ui/plugins.js";
 import { createNativeMachineApi, isNativeApp } from "./machine/native-machine.js";
 import { availableJogAxes, machineAreaFromSettings } from "./machine/grbl.js";
 import { usableMotionSettings } from "./machine/job-time.js";
-import { translateDom } from "./ui/dom-i18n.js";
+
 import { ZOOM_DEFAULT } from "./ui/zoom.js";
-import {
-  clearNumberFieldError,
-  showNumberFieldError,
-  validateNumberField
-} from "./ui/field-validation.js";
+
 import enCatalog from "./locales/en.js";
 import ptBrCatalog from "./locales/pt-BR.js";
 
@@ -42,6 +38,7 @@ import { createLayersController } from "./ui/layers-controller.js";
 import { createEditorWiring } from "./ui/editor-wiring.js";
 import { createJobMarkers } from "./ui/job-markers.js";
 import { createMachineSimulationView } from "./ui/machine-simulation-view.js";
+import { createAppShell } from "./ui/app-shell.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -185,39 +182,42 @@ let presentationRun = 0;
 let presentationTarget = null;
 let viewZoom = ZOOM_DEFAULT;
 
-function applyInterfaceLocale() {
-  document.documentElement.lang = i18n.locale;
-  document.title = i18n.t("app.title");
-  translateDom(document, i18n);
-  languageSelect.value = i18n.locale;
-  if (!projectNameIsUserValue) projectNameInput.value = i18n.t("app.unsavedProject");
-  renderSaveState();
-  toolbar.setTranslator(i18n.t);
-  layersPanel?.setTranslator(i18n.t);
-  renderDocumentTabs();
-  renderActiveToolStatus();
-  renderSelectionStatus();
-  renderInspectorLocale();
-  renderLayersForLocale();
-  updateMachineControls();
-  renderMachineState();
-}
+const appShell = createAppShell({
+  get activeDocumentTabId() { return activeDocumentTabId; },
+  set activeDocumentTabId(value) { activeDocumentTabId = value; },
+  get currentDocument() { return currentDocument; },
+  set currentDocument(value) { currentDocument = value; },
+  get documentTabs() { return documentTabs; },
+  get heightInput() { return heightInput; },
+  get history() { return history; },
+  set history(value) { history = value; },
+  get i18n() { return i18n; },
+  get languageSelect() { return languageSelect; },
+  get layersPanel() { return layersPanel; },
+  get presentationActive() { return presentationActive; },
+  set presentationActive(value) { presentationActive = value; },
+  get projectNameInput() { return projectNameInput; },
+  get projectNameIsUserValue() { return projectNameIsUserValue; },
+  set projectNameIsUserValue(value) { projectNameIsUserValue = value; },
+  get readOrigin() { return readOrigin; },
+  get renderActiveToolStatus() { return renderActiveToolStatus; },
+  get renderDocumentTabs() { return renderDocumentTabs; },
+  get renderInspectorLocale() { return renderInspectorLocale; },
+  get renderLayersForLocale() { return renderLayersForLocale; },
+  get renderMachineState() { return renderMachineState; },
+  get renderSelectionStatus() { return renderSelectionStatus; },
+  get saveStateBadge() { return saveStateBadge; },
+  get toolbar() { return toolbar; },
+  get updateMachineControls() { return updateMachineControls; },
+  get widthInput() { return widthInput; }
+});
+const { applyInterfaceLocale, readDocument, commitHistory, renderSaveState } = appShell;
 let presentationInternalClose = false;
 let history = new DocumentHistory(currentDocument);
 const documentTabs = [{ id: "tab-1", state: null }];
 let activeDocumentTabId = "tab-1";
 let documentTabSequence = 1;
 const pathEditor = new PathEditor(byId("path-editor-dialog"));
-
-function readDocument() {
-  return createDocument({
-    widthMm: Number(widthInput.value),
-    heightMm: Number(heightInput.value),
-    origin: readOrigin(),
-    layers: currentDocument.layers,
-    elements: currentDocument.elements
-  });
-}
 
 function getJogCoordinateFrame() {
   return machineFrame({
@@ -247,47 +247,6 @@ function updateJogDirectionLabels() {
     button.title = label;
   }
 }
-
-for (const input of document.querySelectorAll('input[type="number"]:not([data-layer-property])')) {
-  input.addEventListener("input", () => {
-    const result = validateNumberField(input);
-    if (result.valid) clearNumberFieldError(input);
-    else if (input.getAttribute("aria-invalid") === "true") showNumberFieldError(input, result, i18n.t);
-  });
-}
-
-function commitHistory() {
-  if (presentationActive) return;
-  history.push(currentDocument);
-  renderSaveState();
-}
-
-function hasUnsavedProjects() {
-  return documentTabs.some((tab) => {
-    const isActive = tab.id === activeDocumentTabId;
-    const tabHistory = isActive ? history : tab.state?.history;
-    const tabDocument = isActive ? currentDocument : tab.state?.document;
-    return Boolean(tabHistory?.isDirty() && tabDocument?.elements?.length);
-  });
-}
-
-function renderSaveState() {
-  const dirty = history.isDirty();
-  saveStateBadge.dataset.savedState = dirty ? "unsaved" : "saved";
-  saveStateBadge.textContent = i18n.t(dirty ? "ui.canvas.unsavedBadge" : "ui.canvas.savedBadge");
-  globalThis.commburnDesktop?.setUnsavedChanges?.({
-    dirty: hasUnsavedProjects(),
-    message: i18n.t("ui.unsaved.message"),
-    leave: i18n.t("ui.unsaved.leave"),
-    stay: i18n.t("ui.unsaved.stay")
-  });
-}
-
-window.addEventListener("beforeunload", (event) => {
-  if (!hasUnsavedProjects()) return;
-  event.preventDefault();
-  event.returnValue = "";
-});
 
 const stageModule = createStage({
   get STAGE_ORIGIN() { return STAGE_ORIGIN; },
