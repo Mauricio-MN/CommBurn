@@ -1,3 +1,4 @@
+// @ts-check
 // Raster images never share a layer with vector objects, so these helpers keep images in their own layers.
 
 const kindOf = (element) => element.type === "image" ? "raster" : "vector";

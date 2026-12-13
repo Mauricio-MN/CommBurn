@@ -1,3 +1,4 @@
+// @ts-check
 // GRBL's junction-deviation limit for two unit direction vectors, in mm/s.
 export function junctionSpeedLimit(previousDirection, nextDirection, acceleration, deviation, maxSpeed) {
   const cosJunction = -(previousDirection.x * nextDirection.x + previousDirection.y * nextDirection.y);

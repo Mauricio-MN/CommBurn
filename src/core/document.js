@@ -1,9 +1,38 @@
+// @ts-check
 import { DEFAULT_LAYER, normalizeLayers } from "./layers.js";
 import { CommBurnRangeError, CommBurnTypeError } from "./i18n.js";
 import { createTextOutlinePathData } from "./text-to-path.js";
 import { decodeRaster, rasterLevels, rasterRowRuns, RASTER_MAX_PIXELS } from "./raster-engrave.js";
 import { patternFillPaths } from "./pattern-fill.js";
 import { SVGPathData } from "../../node_modules/svg-pathdata/lib/SVGPathData.module.js";
+
+/**
+ * @typedef {object} ElementTransform
+ * @property {number} rotationDeg
+ * @property {number} skewXDeg
+ * @property {number} skewYDeg
+ * @typedef {object} ElementBase
+ * @property {string} id
+ * @property {number} xMm
+ * @property {number} yMm
+ * @property {string} layerId
+ * @typedef {ElementBase & ElementTransform & { type: "text", text: string, fontSizeMm: number, fontFamily: string, fontWeight: string, fontStyle: string }} TextElement
+ * @typedef {ElementBase & ElementTransform & { type: "rect" | "ellipse" | "line", widthMm: number, heightMm: number }} ShapeElement
+ * @typedef {ElementBase & ElementTransform & { type: "path", widthMm: number, heightMm: number, pathData: string, powerPercent?: number, color?: string, fillColorMode?: string, strokeColorMode?: string, strokeWidthMm?: number }} PathElement
+ * @typedef {ElementBase & ElementTransform & { type: "image", widthMm: number, heightMm: number, imageDataUri: string, preserveAspectRatio: string }} ImageElement
+ * @typedef {ElementBase & ElementTransform & { type: "svg-image", widthMm: number, heightMm: number, svgDataUri: string }} SvgImageElement
+ * @typedef {TextElement | ShapeElement | PathElement | ImageElement | SvgImageElement} DocumentElement
+ * @typedef {object} DocumentOrigin
+ * @property {string} corner
+ * @property {boolean} flipX
+ * @property {boolean} flipY
+ * @typedef {object} DocumentModel
+ * @property {number} widthMm
+ * @property {number} heightMm
+ * @property {DocumentOrigin} origin
+ * @property {import("./layers.js").Layer[]} layers
+ * @property {DocumentElement[]} elements
+ */
 
 const ORIGIN_POINTS = new Set(["top-left", "top-center", "top-right", "left-center", "center", "right-center", "bottom-left", "bottom-center", "bottom-right"]);
 
@@ -106,6 +135,10 @@ function normalizeImageAspect(value, id) {
   return aspect;
 }
 
+/**
+ * @param {Partial<DocumentOrigin>} [origin]
+ * @returns {DocumentOrigin}
+ */
 function normalizeOrigin(origin = {}) {
   const corner = origin.corner ?? "top-left";
   if (!ORIGIN_POINTS.has(corner)) throw new CommBurnRangeError("document.invalidOrigin", { corner }, { message: `Unsupported origin corner: ${corner}` });
@@ -117,6 +150,12 @@ function normalizeOrigin(origin = {}) {
   return { corner, flipX, flipY };
 }
 
+/**
+ * @param {any} element
+ * @param {number} index
+ * @param {string} defaultLayerId
+ * @returns {DocumentElement}
+ */
 function normalizeElement(element, index, defaultLayerId) {
   if (!element || typeof element !== "object" || Array.isArray(element)) {
     throw new TypeError(`Element ${index} must be an object`);
@@ -250,6 +289,15 @@ export function unlockedElementIds(documentModel) {
   return documentModel.elements.filter((element) => !locked.has(element.layerId)).map((element) => element.id);
 }
 
+/**
+ * @param {object} [input]
+ * @param {number} [input.widthMm]
+ * @param {number} [input.heightMm]
+ * @param {any[]} [input.elements]
+ * @param {object[]} [input.layers]
+ * @param {Partial<DocumentOrigin>} [input.origin]
+ * @returns {DocumentModel}
+ */
 export function createDocument(input = {}) {
   const widthMm = positiveNumber(input.widthMm ?? 100, "widthMm");
   const heightMm = positiveNumber(input.heightMm ?? 100, "heightMm");
@@ -518,8 +566,11 @@ function flattenVectorPath(element) {
   const scaleY = bounds.maxY === bounds.minY ? 1 : element.heightMm / (bounds.maxY - bounds.minY);
   const paths = [];
   let points = null;
+  /** @type {[number, number] | null} */
   let current = null;
+  /** @type {[number, number] | null} */
   let subpathStart = null;
+  /** @param {[number, number]} point */
   const toDocumentPoint = ([x, y]) => [
     element.xMm + (x - bounds.minX) * scaleX,
     element.yMm + (y - bounds.minY) * scaleY
@@ -536,8 +587,11 @@ function flattenVectorPath(element) {
       points.push(toDocumentPoint(current));
     } else if (command.type === SVGPathData.CURVE_TO) {
       if (!points || !current) throw new RangeError(`Path ${element.id} must start with a move command`);
+      /** @type {[number, number]} */
       const control1 = [command.x1, command.y1];
+      /** @type {[number, number]} */
       const control2 = [command.x2, command.y2];
+      /** @type {[number, number]} */
       const end = [command.x, command.y];
       flattenCubic(toDocumentPoint(current), toDocumentPoint(control1), toDocumentPoint(control2), toDocumentPoint(end), points);
       current = end;

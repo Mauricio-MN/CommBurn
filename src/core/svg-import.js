@@ -1,3 +1,4 @@
+// @ts-check
 import { SVGPathData } from "../../node_modules/svg-pathdata/lib/SVGPathData.module.js";
 import { createDocument } from "./document.js";
 import { DEFAULT_LAYER } from "./layers.js";
@@ -1006,6 +1007,15 @@ export function nextImportIdPrefix(existingIds, startIndex) {
   return `svg-${index}`;
 }
 
+/**
+ * @param {any} inputRoot
+ * @param {object} [options]
+ * @param {string} [options.layerId]
+ * @param {string} [options.idPrefix]
+ * @param {Partial<import("./layers.js").Layer>} [options.fallbackLayer]
+ * @param {string} [options.forceLayerId]
+ * @param {boolean} [options.splitShapes]
+ */
 export function importSvgTree(inputRoot, {
   layerId = "layer-engrave",
   idPrefix = "svg",

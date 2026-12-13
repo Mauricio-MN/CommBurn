@@ -1,3 +1,4 @@
+// @ts-check
 import { junctionSpeedLimit } from "../core/grbl-motion.js";
 
 // Virtual machine motion limits. A real controller reports its own values through $$.
@@ -20,8 +21,8 @@ export function createMotionLimits(settings = simulatedMachineSettings) {
 
 // Reads the G-code words of one line. Motion needs G0/G1 modal state plus X or Y words.
 export function interpretGcodeLine(line, modal) {
-  const words = [...line.toUpperCase().matchAll(/([A-Z])([+-]?(?:\d+\.?\d*|\.\d+))/g)]
-    .map(([, letter, value]) => [letter, Number(value)]);
+  const words = /** @type {[string, number][]} */ ([...line.toUpperCase().matchAll(/([A-Z])([+-]?(?:\d+\.?\d*|\.\d+))/g)]
+    .map(([, letter, value]) => [letter, Number(value)]));
   const codes = words.filter(([letter]) => letter === "G").map(([, value]) => value);
   const word = (letter) => words.findLast(([name]) => name === letter)?.[1];
   const next = { ...modal };
@@ -47,7 +48,7 @@ export function createMotionBlock({ from, to, feedMmPerMinute, rapid }, limits) 
   const direction = distanceMm > 0 ? { x: dx / distanceMm, y: dy / distanceMm } : { x: 0, y: 0 };
   let maxSpeed = rapid ? Infinity : feedMmPerMinute / 60;
   let acceleration = Infinity;
-  for (const [axis, share] of [["x", Math.abs(direction.x)], ["y", Math.abs(direction.y)]]) {
+  for (const [axis, share] of /** @type {["x" | "y", number][]} */ ([["x", Math.abs(direction.x)], ["y", Math.abs(direction.y)]])) {
     if (share < 1e-12) continue;
     maxSpeed = Math.min(maxSpeed, limits.maxRateMmPerSecond[axis] / share);
     acceleration = Math.min(acceleration, limits.accelerationMmPerSecond2[axis] / share);

@@ -1,3 +1,4 @@
+// @ts-check
 export const SUPPORTED_LOCALES = Object.freeze(["en", "pt-BR"]);
 
 export function normalizeLocale(value) {
@@ -71,6 +72,14 @@ export class CommBurnRangeError extends RangeError {
   }
 }
 
+/**
+ * @param {object} [options]
+ * @param {string} [options.locale]
+ * @param {Record<string, object>} [options.catalogs]
+ * @param {string} [options.fallbackLocale]
+ * @param {string[]} [options.supportedLocales]
+ * @param {(info: { key: string, locale: string }) => void} [options.onMissing]
+ */
 export function createI18n({
   locale,
   catalogs,

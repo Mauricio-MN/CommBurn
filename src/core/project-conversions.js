@@ -1,3 +1,4 @@
+// @ts-check
 import { CommBurnTypeError } from "./i18n.js";
 
 export const PROJECT_FORMAT = "commburn-project";

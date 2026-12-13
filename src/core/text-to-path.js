@@ -1,3 +1,4 @@
+// @ts-check
 import { CommBurnRangeError } from "./i18n.js";
 import * as opentype from "../../node_modules/opentype.js/dist/opentype.mjs";
 
@@ -22,20 +23,20 @@ const OUTLINE_FILES = [...new Set(Object.values(FAMILY_FILE_BASE))]
 const MAX_TEXT_CHARACTERS = 5000;
 const MAX_TEXT_SEGMENTS = 100000;
 
-const loadedFiles = new Map(await Promise.all(OUTLINE_FILES.map(async (file) => {
+const loadedFiles = new Map(/** @type {[string, any][]} */ (await Promise.all(OUTLINE_FILES.map(async (file) => {
   const url = new URL(`./fonts/${file}`, import.meta.url);
   let bytes;
   if (import.meta.url.startsWith("file:")) {
     const { readFile } = await import("node:fs/promises");
     const buffer = await readFile(url);
-    bytes = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+    bytes = /** @type {ArrayBuffer} */ (buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength));
   } else {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`Unable to load bundled font: ${file}`);
     bytes = await response.arrayBuffer();
   }
   return [file, opentype.parse(bytes)];
-})));
+}))));
 
 function resolveOutlineFont(fontFamily = "sans-serif", fontWeight = "normal", fontStyle = "normal") {
   // A single bundled name only: a font list such as "Arial, sans-serif" would silently

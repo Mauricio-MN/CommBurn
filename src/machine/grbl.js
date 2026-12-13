@@ -1,3 +1,4 @@
+// @ts-check
 import { CommBurnError } from "../core/i18n.js";
 
 export const jobStoppedMessage = "Job stopped; controller was reset";
@@ -59,19 +60,29 @@ function watchdogIntervalMs(timeoutMs) {
 }
 
 export class GrblConnection {
+  /**
+   * @param {any} serialPort
+   * @param {object} [options]
+   * @param {number} [options.acknowledgementTimeoutMs]
+   * @param {(progress: { completed: number, total: number }) => void} [options.onProgress]
+   * @param {(error: Error) => void} [options.onDisconnect]
+   */
   constructor(serialPort, { acknowledgementTimeoutMs = 10000, onProgress = () => {}, onDisconnect = () => {} } = {}) {
     this.serialPort = serialPort;
     this.acknowledgementTimeoutMs = acknowledgementTimeoutMs;
     this.onProgress = onProgress;
     this.buffer = "";
+    /** @type {{ timer?: any, lastProgressAt: number, idleSince: number | null, resolve: () => void, reject: (error: Error) => void } | null} */
     this.pending = null;
     this.busy = false;
     this.jogging = false;
     this.paused = false;
+    /** @type {(() => void) | null} */
     this.resumeWaiter = null;
     this.cancelRequested = false;
     this.status = null;
     this.programEnded = false;
+    /** @type {{ timer: any, resolve: (status: string | null) => void, reject: (error: Error) => void } | null} */
     this.statusWaiter = null;
     this.grblSettings = new Map();
     this.reportUnits = null;
@@ -262,7 +273,7 @@ export class GrblConnection {
       if (this.status === "Jog") {
         try {
           this.serialPort.write("\x85");
-          await new Promise((resolve, reject) => this.serialPort.drain((drainError) => drainError ? reject(drainError) : resolve()));
+          await /** @type {Promise<void>} */ (new Promise((resolve, reject) => this.serialPort.drain((drainError) => drainError ? reject(drainError) : resolve())));
           await this.waitForIdle({ pollIntervalMs: 100, timeoutMs: 5000 });
         } catch (cancelError) {
           throw new AggregateError([error, cancelError], `Jog failed and cancellation was not confirmed: ${cancelError.message}`);
@@ -313,7 +324,7 @@ export class GrblConnection {
     });
     try {
       this.serialPort.write("?");
-      await new Promise((resolve, reject) => this.serialPort.drain((error) => error ? reject(error) : resolve()));
+      await /** @type {Promise<void>} */ (new Promise((resolve, reject) => this.serialPort.drain((error) => error ? reject(error) : resolve())));
     } catch (error) {
       this.statusWaiter?.reject(error);
     }
@@ -327,9 +338,9 @@ export class GrblConnection {
       throw new TypeError("Baud rate candidates must be valid serial speeds");
     }
     for (const baudRate of baudRates) {
-      await new Promise((resolve, reject) => {
+      await /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
         this.serialPort.update({ baudRate }, (error) => error ? reject(error) : resolve());
-      });
+      }));
       if (await this.queryStatus({ timeoutMs: probeTimeoutMs })) return baudRate;
     }
     return null;
@@ -343,7 +354,7 @@ export class GrblConnection {
   async sendLine(line, { timeoutMs = this.acknowledgementTimeoutMs } = {}) {
     if (this.serialError) throw this.serialError;
     if (this.pending) throw new Error("A GRBL command is already awaiting acknowledgement");
-    const result = new Promise((resolve, reject) => {
+    const result = /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
       // Motion and hold can legitimately delay acknowledgements; repeated idle cannot.
       const pending = {
         lastProgressAt: Date.now(),
@@ -375,10 +386,10 @@ export class GrblConnection {
         }
       }, watchdogIntervalMs(timeoutMs));
       this.pending = pending;
-    });
+    }));
     try {
       this.serialPort.write(`${line}\n`);
-      await new Promise((resolve, reject) => this.serialPort.drain((error) => error ? reject(error) : resolve()));
+      await /** @type {Promise<void>} */ (new Promise((resolve, reject) => this.serialPort.drain((error) => error ? reject(error) : resolve())));
       await result;
     } catch (error) {
       this.rejectPending(error);
@@ -458,9 +469,9 @@ export class GrblConnection {
   async waitWhilePaused() {
     while (this.paused && !this.cancelRequested) {
       if (this.serialError) throw this.serialError;
-      await new Promise((resolve) => {
+      await /** @type {Promise<void>} */ (new Promise((resolve) => {
         this.resumeWaiter = resolve;
-      });
+      }));
     }
     if (this.serialError) throw this.serialError;
   }
@@ -504,16 +515,16 @@ export class GrblConnection {
       const status = await this.queryStatus({ timeoutMs: 250 });
       if (status === "Idle" || status === "Hold" || status === "Hold:0") {
         this.serialPort.write("\x18");
-        await new Promise((resolve, reject) => this.serialPort.drain((error) => error ? reject(error) : resolve()));
+        await /** @type {Promise<void>} */ (new Promise((resolve, reject) => this.serialPort.drain((error) => error ? reject(error) : resolve())));
         while (Date.now() < deadline) {
           const ready = await this.queryStatus({ timeoutMs: 250 });
           if (ready === "Idle") return;
           if (ready && /^(Alarm|Door)/.test(ready)) throw new Error(`Controller entered ${ready} state after reset`);
-          if (ready) await new Promise((resolve) => setTimeout(resolve, 50));
+          if (ready) await /** @type {Promise<void>} */ (new Promise((resolve) => setTimeout(resolve, 50)));
         }
         throw new Error("The controller did not become idle after reset");
       }
-      if (status) await new Promise((resolve) => setTimeout(resolve, 50));
+      if (status) await /** @type {Promise<void>} */ (new Promise((resolve) => setTimeout(resolve, 50)));
     }
     throw new Error("The controller did not reach feed hold; soft reset was not sent");
   }
@@ -524,7 +535,7 @@ export class GrblConnection {
     this.closing = true;
     try {
       if (this.serialPort.isOpen) {
-        await new Promise((resolve, reject) => this.serialPort.close((error) => error ? reject(error) : resolve()));
+        await /** @type {Promise<void>} */ (new Promise((resolve, reject) => this.serialPort.close((error) => error ? reject(error) : resolve())));
       }
       this.serialPort.off("data", this.handleData);
       this.serialPort.off("error", this.handleError);

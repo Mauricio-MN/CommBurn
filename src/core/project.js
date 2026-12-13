@@ -1,3 +1,4 @@
+// @ts-check
 import { createDocument } from "./document.js";
 import { CommBurnRangeError, CommBurnTypeError } from "./i18n.js";
 import {

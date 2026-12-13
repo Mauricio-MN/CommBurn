@@ -1,3 +1,4 @@
+// @ts-check
 import { renderGrblJob } from "../core/document.js";
 import { GrblConnection, verifyDynamicLaserMode } from "./grbl.js";
 

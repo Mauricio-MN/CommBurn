@@ -1,3 +1,4 @@
+// @ts-check
 import { ClipperD, ClipType, EndType, FillRule, JoinType, inflatePathsD, unionD } from "../../node_modules/clipper2-ts/dist/clipper2.min.mjs";
 import { CommBurnRangeError } from "./i18n.js";
 

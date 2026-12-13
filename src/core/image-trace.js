@@ -1,3 +1,4 @@
+// @ts-check
 import { SVGPathData } from "../../node_modules/svg-pathdata/lib/SVGPathData.module.js";
 import { importSvgTree } from "./svg-import.js";
 import { CommBurnRangeError, CommBurnTypeError } from "./i18n.js";

@@ -1,3 +1,4 @@
+// @ts-check
 import { createMotionBlock, createMotionLimits, junctionSpeed, simulatedMachineSettings, speedProfile } from "./motion-model.js";
 
 export function usableMotionSettings(settings) {

@@ -1,4 +1,23 @@
+// @ts-check
 import { CommBurnRangeError, CommBurnTypeError } from "./i18n.js";
+
+/**
+ * @typedef {"engrave" | "cut" | "fill"} LayerOperation
+ * @typedef {object} Layer
+ * @property {string} id
+ * @property {string} name
+ * @property {LayerOperation} operation
+ * @property {number} feedMmPerMinute
+ * @property {number} powerPercent
+ * @property {number} passes
+ * @property {number} fillSpacingMm
+ * @property {string} fillAlgorithm
+ * @property {string} objectOrder
+ * @property {boolean} enabled
+ * @property {boolean} visible
+ * @property {boolean} locked
+ * @property {string} color
+ */
 
 const LAYER_OPERATIONS = new Set(["engrave", "cut", "fill"]);
 export const FILL_ALGORITHMS = Object.freeze([
@@ -22,6 +41,7 @@ function finitePositive(value, label) {
   return value;
 }
 
+/** @type {Readonly<Layer>} */
 export const DEFAULT_LAYER = Object.freeze({
   id: "layer-engrave",
   name: "Gravação 1",
@@ -38,6 +58,10 @@ export const DEFAULT_LAYER = Object.freeze({
   color: "#3978eb"
 });
 
+/**
+ * @param {readonly object[]} [inputLayers]
+ * @returns {Layer[]}
+ */
 export function normalizeLayers(inputLayers = [DEFAULT_LAYER]) {
   if (!Array.isArray(inputLayers) || inputLayers.length === 0) {
     throw new CommBurnRangeError("layers.invalidCount", {}, { message: "A document must contain at least one layer" });
@@ -49,7 +73,7 @@ export function normalizeLayers(inputLayers = [DEFAULT_LAYER]) {
     }
     const id = String(layer.id ?? `layer-${index + 1}`);
     const name = String(layer.name ?? `Camada ${index + 1}`).trim();
-    const operation = layer.operation ?? "engrave";
+    const operation = /** @type {LayerOperation} */ (layer.operation ?? "engrave");
     if (!id.trim() || ids.has(id)) throw new CommBurnRangeError("layers.invalidId", { id }, { message: `Layer id must be unique and non-empty: ${id}` });
     if (!name) throw new CommBurnRangeError("layers.emptyName", { id }, { message: `Layer ${id} name must not be empty` });
     if (!LAYER_OPERATIONS.has(operation)) throw new CommBurnRangeError("layers.invalidOperation", { id, operation }, { message: `Layer ${id} has unsupported operation: ${operation}` });

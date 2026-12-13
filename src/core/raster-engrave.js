@@ -1,3 +1,4 @@
+// @ts-check
 import { CommBurnRangeError } from "./i18n.js";
 
 export const RASTER_MODES = ["grayscale", "dither", "threshold"];

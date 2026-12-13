@@ -1,3 +1,4 @@
+// @ts-check
 export const ADJUSTABLE_PROPERTIES = Object.freeze({
   xMm: { minimum: -Infinity },
   yMm: { minimum: -Infinity },
