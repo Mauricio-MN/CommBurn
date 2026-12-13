@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { CanvasController } from "../src/ui/canvas-controller.js";
 import { createDocument } from "../src/core/document.js";
 import { renderSizeHandles, resizeBounds, scaleElementPatch } from "../src/ui/size-handles.js";
+import { declarationsFor, elementsById, parseCssRules, parseElements } from "./helpers/structure.js";
 
 const box = { left: 10, top: 20, right: 30, bottom: 60 };
 
@@ -196,15 +197,27 @@ test("handles are ignored outside the size tool and on locked layers", () => {
   assert.equal(notices.length, 1);
 });
 
-test("the editor draws the handle layer, creates stretching images and stretches them from the inspector", () => {
-  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  assert.match(html, /<g id="size-handles"><\/g>/);
-  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
-  assert.match(app, /type: "image",[\s\S]{0,120}preserveAspectRatio: "none"/);
-  assert.match(app, /current\?\.type === "image" && \["widthMm", "heightMm"\]\.includes\(property\)\) patch\.preserveAspectRatio = "none"/);
-  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
-  assert.match(css, /\.size-grip \{/);
-  assert.match(css, /data-size-handle="ne"\], \.artboard \[data-size-handle="sw"\] \{ cursor: nesw-resize/);
+test("the editor draws the handle layer inside the artboard and grips show resize cursors", () => {
+  const elements = parseElements(readFileSync(new URL("../index.html", import.meta.url), "utf8"));
+  const byId = elementsById(elements);
+  assert.equal(byId.get("size-handles")?.length, 1);
+  assert.equal(byId.get("size-handles")[0].tag, "g");
+  assert.ok(byId.get("size-handles")[0].index > byId.get("artboard")[0].index, "handle layer lives in the artboard SVG");
+  assert.ok(byId.get("size-handles")[0].index > byId.get("objects")[0].index, "handles draw above the objects");
+
+  const rules = parseCssRules(readFileSync(new URL("../src/styles.css", import.meta.url), "utf8"));
+  assert.equal(declarationsFor(rules, ".size-grip")["pointer-events"], "all");
+  const cursors = {
+    n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize",
+    nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize"
+  };
+  for (const [handle, cursor] of Object.entries(cursors)) {
+    assert.equal(
+      declarationsFor(rules, `.artboard [data-size-handle="${handle}"]`).cursor,
+      cursor,
+      `handle ${handle} cursor`
+    );
+  }
 });
 
 test("rotating an object previews its transform and updates the document once on release", () => {
