@@ -33,12 +33,22 @@ type OutlinePathCommand = {
 type OutlineGlyph = {
   index: number;
   advanceWidth: number;
-  getPath(xMm: number, baselineYMm: number, fontSizeMm: number, font: OutlineFont): { commands: OutlinePathCommand[] };
+  // opentype.js signature: getPath(x, y, fontSize, options, font). The font
+  // goes last; passing it as options silently drops it.
+  getPath(
+    xMm: number,
+    baselineYMm: number,
+    fontSizeMm: number,
+    options: { kerning?: boolean } | undefined,
+    font: OutlineFont
+  ): { commands: OutlinePathCommand[] };
 };
 
 type OutlineFont = {
   unitsPerEm: number;
   charToGlyph(character: string): OutlineGlyph;
+  // Kerning between two glyphs, in font units (negative tightens the pair).
+  getKerningValue(leftGlyph: OutlineGlyph, rightGlyph: OutlineGlyph): number;
 };
 
 type OutlinePath = {
@@ -108,15 +118,21 @@ export function createTextOutlinePathData(element: TextOutlineElement): string {
 
   for (const [lineIndex, line] of lines.entries()) {
     let penX = element.xMm;
+    let previousGlyph: OutlineGlyph | null = null;
     const baseline = element.yMm + lineIndex * element.fontSizeMm * 1.2;
     for (const character of line) {
       if (character === "\t") {
         penX += spaceAdvance * 4;
+        previousGlyph = null;
         continue;
       }
       const glyph = font.charToGlyph(character);
       if (glyph.index === 0 && character !== "\u0000") throw unsupportedGlyph(character);
-      const glyphPath = glyph.getPath(penX, baseline, element.fontSizeMm, font);
+      // Kerning lives in the pen advance between glyphs, not in a glyph's own
+      // outline: without this, pairs like "VA" in the serif face sit at their
+      // unkerned spacing. Faces without kerning pairs return 0 and are unchanged.
+      if (previousGlyph) penX += font.getKerningValue(previousGlyph, glyph) * scale;
+      const glyphPath = glyph.getPath(penX, baseline, element.fontSizeMm, undefined, font);
       let contourOpen = false;
       for (const command of glyphPath.commands) {
         if (command.type === "M" && contourOpen) path.closePath();
@@ -129,6 +145,7 @@ export function createTextOutlinePathData(element: TextOutlineElement): string {
         throw new CommBurnRangeError("grbl.textTooComplex", { limit: MAX_TEXT_SEGMENTS });
       }
       penX += glyph.advanceWidth * scale;
+      previousGlyph = glyph;
     }
   }
 

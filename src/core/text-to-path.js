@@ -64,16 +64,23 @@ export function createTextOutlinePathData(element) {
     const lines = element.text.normalize("NFC").replace(/\r\n?/g, "\n").split("\n");
     for (const [lineIndex, line] of lines.entries()) {
         let penX = element.xMm;
+        let previousGlyph = null;
         const baseline = element.yMm + lineIndex * element.fontSizeMm * 1.2;
         for (const character of line) {
             if (character === "\t") {
                 penX += spaceAdvance * 4;
+                previousGlyph = null;
                 continue;
             }
             const glyph = font.charToGlyph(character);
             if (glyph.index === 0 && character !== "\u0000")
                 throw unsupportedGlyph(character);
-            const glyphPath = glyph.getPath(penX, baseline, element.fontSizeMm, font);
+            // Kerning lives in the pen advance between glyphs, not in a glyph's own
+            // outline: without this, pairs like "VA" in the serif face sit at their
+            // unkerned spacing. Faces without kerning pairs return 0 and are unchanged.
+            if (previousGlyph)
+                penX += font.getKerningValue(previousGlyph, glyph) * scale;
+            const glyphPath = glyph.getPath(penX, baseline, element.fontSizeMm, undefined, font);
             let contourOpen = false;
             for (const command of glyphPath.commands) {
                 if (command.type === "M" && contourOpen)
@@ -88,6 +95,7 @@ export function createTextOutlinePathData(element) {
                 throw new CommBurnRangeError("grbl.textTooComplex", { limit: MAX_TEXT_SEGMENTS });
             }
             penX += glyph.advanceWidth * scale;
+            previousGlyph = glyph;
         }
     }
     return path.commands.length ? path.toPathData(6) : "";

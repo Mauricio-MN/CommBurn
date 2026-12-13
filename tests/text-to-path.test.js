@@ -42,6 +42,20 @@ test("OpenType text conversion rejects characters without a glyph instead of dro
     (error) => error.code === "grbl.unsupportedTextGlyph"
   );
 });
+
+test("text outlines apply kerning between glyph pairs in faces that define it", () => {
+  const boundsOf = (text, fontFamily) => new SVGPathData(createTextOutlinePathData({
+    xMm: 0, yMm: 0, text, fontFamily, fontSizeMm: 10
+  })).getBounds();
+  // DejaVu Serif kerns "VA" by -139 font units: at 10mm the pair ends
+  // 0.679mm earlier than the unkerned advance sum (maxX 14.541mm).
+  const kerned = boundsOf("VA", "serif");
+  assert.ok(Math.abs(kerned.maxX - 13.862) < 0.01, `expected kerned VA to end near 13.862mm, got ${kerned.maxX}`);
+  // DejaVu Sans defines no kerning pairs for opentype.js, so it is unchanged.
+  const unkerned = boundsOf("VA", "sans-serif");
+  assert.ok(Math.abs(unkerned.maxX - 13.599) < 0.01, `expected sans VA to end near 13.599mm, got ${unkerned.maxX}`);
+});
+
 test("G-code text outlines use the bold and italic faces instead of regular glyphs", () => {
   const base = { xMm: 0, yMm: 0, text: "Ag", fontSizeMm: 8, fontFamily: "serif" };
   const regular = createTextOutlinePathData({ ...base, fontWeight: "normal", fontStyle: "normal" });
