@@ -6,33 +6,24 @@ Editor vetorial em desenvolvimento para preparar trabalhos a laser, com milímet
 
 > **Atenção:** o envio por serial para controladores GRBL é experimental. Confira origem, área de trabalho e parâmetros da máquina; no jog, as setas seguem a origem escolhida e exibem o sentido X/Y enviado. Confirme com um passo curto antes de deslocamentos maiores; faça o primeiro ensaio sem material e com o laser desativado. O CommBurn não substitui proteções físicas, intertravamentos nem parada de emergência. O botão de pausa envia *feed hold* e não é uma parada de emergência.
 
-[Política de privacidade](PRIVACY.md)
+## Índice
 
-## Licenças
-
-A licença AGPL-3.0-only do núcleo, adotada a partir da versão `0.1.2`, é uma escolha intencional para manter as obrigações de copyleft também quando uma versão modificada é oferecida como serviço pela rede. Isso não altera as versões já publicadas: até `0.1.1` continuam sob MIT; `0.1.2` em diante usa AGPL-3.0-only.
-
-Plugins independentes podem ter licenças próprias; consulte [LICENSE-PLUGINS](LICENSE-PLUGINS) e o [contrato de CLI e plugins](docs/PLUGIN_CLI_CONTRACT.md). A licença de um plugin não relicencia o núcleo, e a licença aplicável a uma distribuição combinada depende da relação entre os componentes. O plugin "Tema Escuro" em `plugins-proprietary/editor-theme` é uma exceção: tem licença proprietária do titular (todos os direitos reservados), que permite uso gratuito apenas em distribuições oficiais do CommBurn e proíbe venda ou distribuição comercial por terceiros. Ele é incluído somente no pacote MSIX oficial e nos instaladores de teste para Windows; as builds padrão (`npm run dist`) não o contêm.
+- [Experimentar](#experimentar)
+- [Aplicativo desktop](#aplicativo-desktop)
+- [Compatibilidade de projetos editáveis](#compatibilidade-de-projetos-editáveis)
+- [Desenvolvimento local no Windows](#desenvolvimento-local-no-windows)
+- [Licenças](#licenças)
+- [Política de privacidade](PRIVACY.md)
 
 ## Experimentar
 
 - Abra `index.html` em um navegador moderno.
 - Execute `npm install` e `npm start`; acesse `http://127.0.0.1:4173` para habilitar a conexão serial experimental com controladores compatíveis com GRBL.
 - Execute `npm test` para rodar os testes do núcleo e da CLI.
+- Execute `npm run lint`, `npm run format:check` e `npm run typecheck` para as checagens de código (lint, formatação dos arquivos cobertos e tipos via JSDoc em `src/core/` e `src/machine/`).
 - Para testes de integração no navegador, instale o Chromium com `npx playwright install --only-shell chromium` e execute `npm run test:browser`.
 - Exporte um documento JSON para SVG com `node cli/commburn.mjs entrada.json saida.svg`.
 - Baixe os pacotes publicados em [Releases](https://github.com/Mauricio-MN/CommBurn/releases).
-
-## Desenvolvimento local no Windows
-
-- Execute `scripts/setup-local.cmd` uma vez para baixar o Node.js portátil e instalar as dependências do lockfile.
-- Execute `scripts/dev-shell.cmd` para abrir um PowerShell com Node.js e as variáveis de ambiente locais configuradas.
-- As ferramentas e o cache ficam em `.tools/`, e as dependências do projeto em `node_modules/`; essas pastas são ignoradas pelo Git. Nada é adicionado ao PATH permanente nem instalado globalmente.
-- No terminal aberto, use `npm test`, `npm start` ou os demais scripts do projeto.
-
-## Compatibilidade de projetos editáveis
-
-**TABU:** nunca descartar, reinterpretar, arredondar ou rasterizar dados de um projeto editável para fazê-lo carregar. Mudanças no schema exigem nova versão, conversões explícitas e fixtures de regressão que provem preservação do modelo e da aparência. SVG visual é preservado como referência; para obter vetores, reimporte o SVG pelo modo editável. Consulte o [contrato do formato e das conversões](docs/PROJECT_FORMAT.md).
 
 ## Aplicativo desktop
 
@@ -49,3 +40,20 @@ O editor renderiza texto nativo em SVG usando as fontes do sistema (Windows, mac
 Para módulos de interface, ferramentas, atalhos, geometria e pontos de extensão, consulte [docs/UI_ARCHITECTURE.md](docs/UI_ARCHITECTURE.md).
 
 O app oferece inglês e português brasileiro pelo seletor de idioma; a preferência fica salva no navegador. A CLI aceita `--locale en|pt-BR` ou `COMMBURN_LOCALE` (com `LANG` como fallback). Plugins desktop podem declarar catálogos locais no manifesto e acessar `context.i18n`. A cobertura das strings da interface ainda está em andamento. Consulte a [arquitetura e o estado da internacionalização](docs/INTERNATIONALIZATION_PLAN.md).
+
+## Compatibilidade de projetos editáveis
+
+**TABU:** nunca descartar, reinterpretar, arredondar ou rasterizar dados de um projeto editável para fazê-lo carregar. Mudanças no schema exigem nova versão, conversões explícitas e fixtures de regressão que provem preservação do modelo e da aparência. SVG visual é preservado como referência; para obter vetores, reimporte o SVG pelo modo editável. Consulte o [contrato do formato e das conversões](docs/PROJECT_FORMAT.md).
+
+## Desenvolvimento local no Windows
+
+- Execute `scripts/setup-local.cmd` uma vez para baixar o Node.js portátil e instalar as dependências do lockfile.
+- Execute `scripts/dev-shell.cmd` para abrir um PowerShell com Node.js e as variáveis de ambiente locais configuradas.
+- As ferramentas e o cache ficam em `.tools/`, e as dependências do projeto em `node_modules/`; essas pastas são ignoradas pelo Git. Nada é adicionado ao PATH permanente nem instalado globalmente.
+- No terminal aberto, use `npm test`, `npm start` ou os demais scripts do projeto.
+
+## Licenças
+
+A licença AGPL-3.0-only do núcleo, adotada a partir da versão `0.1.2`, é uma escolha intencional para manter as obrigações de copyleft também quando uma versão modificada é oferecida como serviço pela rede. Isso não altera as versões já publicadas: até `0.1.1` continuam sob MIT; `0.1.2` em diante usa AGPL-3.0-only.
+
+Plugins independentes podem ter licenças próprias; consulte [LICENSE-PLUGINS](LICENSE-PLUGINS) e o [contrato de CLI e plugins](docs/PLUGIN_CLI_CONTRACT.md). A licença de um plugin não relicencia o núcleo, e a licença aplicável a uma distribuição combinada depende da relação entre os componentes. O plugin "Tema Escuro" em `plugins-proprietary/editor-theme` é uma exceção: tem licença proprietária do titular (todos os direitos reservados), que permite uso gratuito apenas em distribuições oficiais do CommBurn e proíbe venda ou distribuição comercial por terceiros. Ele é incluído somente no pacote MSIX oficial e nos instaladores de teste para Windows; as builds padrão (`npm run dist`) não o contêm.
