@@ -107,3 +107,12 @@ O formato exato de `extensions` e a superfície do adapter de máquina são deci
 - Links relativos e caminhos de arquivos existem; comandos e nomes de workflows foram conferidos.
 - Mudanças de produto atualizam README/guias pertinentes; mudanças de schema atualizam contrato e fixtures; mudanças de API atualizam contrato, exemplos e testes.
 - A revisão não altera documentos de política sem aprovação nem mistura alterações de trabalho já existentes.
+
+## Política de dependências
+
+- `package-lock.json` é sempre versionado junto de qualquer mudança em `package.json`; instalação de referência é `npm ci`, nunca edição manual do lockfile.
+- Atualizações patch/minor entram uma dependência (ou grupo coeso, como os pacotes Capacitor) por commit, com `npm test` verde e verificação da camada afetada (web, Android, empacotamento desktop, navegador) antes de fechar.
+- Upgrade major com breaking change não é manutenção autônoma: vira proposta registrada com impacto, especialmente quando envolve Capacitor, Electron/electron-builder, `serialport`, plugins nativos ou o sistema de plugins.
+- Plugins não são removidos nem enfraquecidos para resolver aviso de dependência. Isso inclui o host de plugins do desktop, plugins locais/confiáveis, o plugin proprietário de tema, os plugins Capacitor oficiais e o plugin local `file:plugins/capacitor-usb-serial`. Na dúvida entre atualizar e preservar plugin, preserva-se o plugin e registra-se a dívida.
+- Avisos de depreciação de transitivos são rastreados até a dependência direta que os traz. Override de transitivo só com justificativa registrada e verificação de empacotamento; nunca `npm audit fix --force`.
+- Auditoria de dependências (`npm audit`, `npm outdated`) é rodada a cada fase de manutenção e antes de release, com o resultado registrado, mesmo quando o registro não permite a consulta de auditoria no ambiente.
