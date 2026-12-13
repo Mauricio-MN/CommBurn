@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@jodit/image-editor": "^0.2.5",
-    "clipper2-ts": "2.0.1-19",
+    "clipper2-ts": "^3.0.0",
     "imagetracerjs": "^1.2.6",
     "opentype.js": "^2.0.2",
     "serialport": "^13.0.0",
