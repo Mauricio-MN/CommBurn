@@ -1,21 +1,11 @@
-import {
-  createDocument,
-  jobStartSettings,
-  machineFrame,
-  planGrblJob,
-  planToDocumentSpace,
-  unlockedElementIds
-} from "./core/document.js";
-import { pathAspectRatio, restoreProportionPatch } from "./core/aspect.js";
+import { createDocument, jobStartSettings, machineFrame, planGrblJob, planToDocumentSpace } from "./core/document.js";
+
 import { createI18n } from "./core/i18n.js";
 
 import { ImageEditor as RasterImageEditor } from "../node_modules/@jodit/image-editor/dist/jodit-image-editor.js";
-import { CanvasController } from "./ui/canvas-controller.js";
-import { attachStagePan } from "./ui/stage-pan.js";
 
 import { DocumentHistory } from "./ui/history.js";
-import { installShortcuts } from "./ui/shortcuts.js";
-import { connectToolbar, TOOLS } from "./ui/toolbar.js";
+
 import { installTooltips } from "./ui/tooltips.js";
 
 import { PathEditor } from "./ui/path-editor.js";
@@ -25,7 +15,7 @@ import { createNativeMachineApi, isNativeApp } from "./machine/native-machine.js
 import { availableJogAxes, machineAreaFromSettings } from "./machine/grbl.js";
 import { estimateJobTime, usableMotionSettings } from "./machine/job-time.js";
 import { translateDom } from "./ui/dom-i18n.js";
-import { clampZoom, scrollDeltaToKeepAnchor, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, zoomByFactor, zoomPercent } from "./ui/zoom.js";
+import { ZOOM_DEFAULT } from "./ui/zoom.js";
 import {
   clearNumberFieldError,
   showNumberFieldError,
@@ -57,6 +47,7 @@ import { createInspectorFields } from "./ui/inspector-fields.js";
 import { createSelectionOps } from "./ui/selection-ops.js";
 import { createDocumentTabs } from "./ui/document-tabs.js";
 import { createLayersController } from "./ui/layers-controller.js";
+import { createEditorWiring } from "./ui/editor-wiring.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -1613,133 +1604,80 @@ const layersController = createLayersController({
 });
 const { showShortcuts, createLayerRecord, addLayer, layersPanel } = layersController;
 
-const toolbar = connectToolbar(byId("action-toolbar"), (toolId) => {
-  activeTool = toolId;
-  if (toolId === "edit") revealInspector();
-  const button = byId("action-toolbar").querySelector(`[data-tool="${toolId}"]`);
-  const tool = TOOLS.find((candidate) => candidate.id === toolId);
-  const label = i18n.t(tool?.labelKey ?? "ui.tools.select.label");
-  const description = i18n.t(tool?.descriptionKey ?? "ui.tools.select.description");
-  const key = button?.querySelector("kbd")?.textContent ?? "";
-  byId("tool-status").textContent = i18n.t("ui.tools.status", { tool: label, description, shortcut: i18n.t("ui.tools.shortcut", { key }) });
-  renderActiveToolStatus();
-  artboard.dataset.tool = toolId;
-  drawSizeHandles();
-}, { t: i18n.t });
-
-const canvasController = new CanvasController(artboard, {
-  getDocument: () => currentDocument,
-  getTool: () => activeTool,
-  getSelectedIds: () => [...selectedIds],
-  prepareElementTransform: () => {
-    if (movedNodesNeedTransformRefresh) renderPreview();
-  },
-  select: selectObjectWithOptions,
-  selectMany: selectObjects,
-  deselect: () => selectObject(null),
-  notify: showNotice,
-  revealInspector,
-  contextMenu: showObjectContextMenu,
-  update: (id, patch) => {
-    selectedId = id;
-    const element = currentDocument.elements.find((candidate) => candidate.id === id);
-    if (currentDocument.layers.find((layer) => layer.id === element?.layerId)?.locked) {
-      showNotice("A camada está bloqueada. Desbloqueie-a para mover ou transformar este objeto.");
-      return;
-    }
-    updateSelected(patch, false);
-  },
-  updateMany: (updates) => updateMany(updates, false),
-  previewMove: previewMoveSelection,
-  previewHandlesTransform: (transform) => drawSizeHandles(null, transform),
-  snapMoveDelta,
-  previewMatrix: previewMatrixSelection,
-  previewElement: previewElementSelection,
-  clearMovePreview,
-  commit: commitHistory
+const editorWiring = createEditorWiring({
+  get activeTool() { return activeTool; },
+  set activeTool(value) { activeTool = value; },
+  get addText() { return addText; },
+  get applyImageEdit() { return applyImageEdit; },
+  get applyImageVectorization() { return applyImageVectorization; },
+  get artboard() { return artboard; },
+  get byId() { return byId; },
+  get cancelImageTracePreview() { return cancelImageTracePreview; },
+  get changeSelection() { return changeSelection; },
+  get clearMovePreview() { return clearMovePreview; },
+  get commitHistory() { return commitHistory; },
+  get copySelectedObjects() { return copySelectedObjects; },
+  get currentDocument() { return currentDocument; },
+  set currentDocument(value) { currentDocument = value; },
+  get drawSizeHandles() { return drawSizeHandles; },
+  get duplicateSelectedObject() { return duplicateSelectedObject; },
+  get exportSvg() { return exportSvg; },
+  get history() { return history; },
+  set history(value) { history = value; },
+  get i18n() { return i18n; },
+  get imageVectorColors() { return imageVectorColors; },
+  set imageVectorColors(value) { imageVectorColors = value; },
+  get imageVectorPreviewSequence() { return imageVectorPreviewSequence; },
+  set imageVectorPreviewSequence(value) { imageVectorPreviewSequence = value; },
+  get imageVectorResult() { return imageVectorResult; },
+  set imageVectorResult(value) { imageVectorResult = value; },
+  get imageVectorSourceId() { return imageVectorSourceId; },
+  set imageVectorSourceId(value) { imageVectorSourceId = value; },
+  get loadNaturalRatio() { return loadNaturalRatio; },
+  get movedNodesNeedTransformRefresh() { return movedNodesNeedTransformRefresh; },
+  set movedNodesNeedTransformRefresh(value) { movedNodesNeedTransformRefresh = value; },
+  get openImageEditor() { return openImageEditor; },
+  get openImageVectorizer() { return openImageVectorizer; },
+  get openPathEditor() { return openPathEditor; },
+  get pasteCopiedObjects() { return pasteCopiedObjects; },
+  get pendingImageEdit() { return pendingImageEdit; },
+  set pendingImageEdit(value) { pendingImageEdit = value; },
+  get previewElementSelection() { return previewElementSelection; },
+  get previewMatrixSelection() { return previewMatrixSelection; },
+  get previewMoveSelection() { return previewMoveSelection; },
+  get rasterImageEditor() { return rasterImageEditor; },
+  set rasterImageEditor(value) { rasterImageEditor = value; },
+  get rasterPreview() { return rasterPreview; },
+  get removeSelectedObject() { return removeSelectedObject; },
+  get renderActiveToolStatus() { return renderActiveToolStatus; },
+  get renderPreview() { return renderPreview; },
+  get resizeBoard() { return resizeBoard; },
+  get restoreDocument() { return restoreDocument; },
+  get revealInspector() { return revealInspector; },
+  get saveProject() { return saveProject; },
+  get selectObject() { return selectObject; },
+  get selectObjectWithOptions() { return selectObjectWithOptions; },
+  get selectObjects() { return selectObjects; },
+  get selectedId() { return selectedId; },
+  set selectedId(value) { selectedId = value; },
+  get selectedIds() { return selectedIds; },
+  set selectedIds(value) { selectedIds = value; },
+  get showNotice() { return showNotice; },
+  get showObjectContextMenu() { return showObjectContextMenu; },
+  get showShortcuts() { return showShortcuts; },
+  get snapMoveDelta() { return snapMoveDelta; },
+  get stage() { return stage; },
+  get updateImageVectorPreview() { return updateImageVectorPreview; },
+  get updateImageVectorStyleControls() { return updateImageVectorStyleControls; },
+  get updateMany() { return updateMany; },
+  get updateSelected() { return updateSelected; },
+  get viewZoom() { return viewZoom; },
+  set viewZoom(value) { viewZoom = value; },
+  get zoomInButton() { return zoomInButton; },
+  get zoomOutButton() { return zoomOutButton; },
+  get zoomResetButton() { return zoomResetButton; }
 });
-
-installShortcuts({
-  setTool: (toolId) => toolbar.setTool(toolId),
-  undo: () => {
-    const previous = history.undo();
-    if (previous) restoreDocument(previous);
-  },
-  redo: () => {
-    const next = history.redo();
-    if (next) restoreDocument(next);
-  },
-  export: () => {
-    try { exportSvg(); } catch (error) { showNotice(error); }
-  },
-  save: () => {
-    saveProject().catch((error) => showNotice(error));
-  },
-  remove: removeSelectedObject,
-  selectAll: () => changeSelection(unlockedElementIds(currentDocument)),
-  duplicate: duplicateSelectedObject,
-  copy: copySelectedObjects,
-  paste: pasteCopiedObjects,
-  addText: () => {
-    try { addText(); } catch (error) { showNotice(error); }
-  },
-  help: showShortcuts,
-  deselect: () => selectObject(null)
-});
-byId("shortcut-help").addEventListener("click", showShortcuts);
-byId("shortcuts-dialog").querySelector(".dialog-close").addEventListener("click", () => byId("shortcuts-dialog").close());
-byId("open-path-editor").addEventListener("click", openPathEditor);
-
-async function restoreSelectedProportion() {
-  const element = currentDocument.elements.find((item) => item.id === selectedId);
-  if (!element) return;
-  let ratio = null;
-  if (element.type === "path") ratio = pathAspectRatio(element.pathData);
-  else if (element.type === "image") ratio = await loadNaturalRatio(element.imageDataUri);
-  else if (element.type === "svg-image") ratio = await loadNaturalRatio(element.svgDataUri);
-  const patch = restoreProportionPatch(element, ratio);
-  if (element.type === "image") patch.preserveAspectRatio = "none";
-  updateSelected(patch);
-}
-
-byId("restore-ratio").addEventListener("click", () => {
-  void restoreSelectedProportion().catch((error) => showNotice(error));
-});
-
-byId("edit-image").addEventListener("click", () => {
-  void openImageEditor().catch((error) => showNotice(error));
-});
-byId("open-image-vectorizer").addEventListener("click", openImageVectorizer);
-byId("apply-image-vector").addEventListener("click", applyImageVectorization);
-byId("apply-image-edit").addEventListener("click", () => {
-  void applyImageEdit().catch((error) => showNotice(error));
-});
-byId("cancel-image-edit").addEventListener("click", () => byId("image-edit-dialog").close());
-byId("image-edit-dialog").addEventListener("close", () => {
-  rasterImageEditor?.destroy();
-  rasterImageEditor = null;
-  pendingImageEdit = null;
-  byId("image-editor-container").replaceChildren();
-  byId("apply-image-edit").disabled = true;
-});
-byId("image-vector-dialog").addEventListener("close", () => {
-  imageVectorPreviewSequence += 1;
-  cancelImageTracePreview();
-  imageVectorResult = null;
-  imageVectorColors = new Set();
-  imageVectorSourceId = null;
-  byId("image-vector-color-options").replaceChildren();
-});
-for (const id of [
-  "image-vector-colors", "image-vector-pathomit",
-  "image-vector-line-tolerance", "image-vector-curve-tolerance"
-]) {
-  byId(id).addEventListener("input", () => {
-    void updateImageVectorPreview();
-  });
-}
-byId("image-vector-border-mode").addEventListener("change", updateImageVectorStyleControls);
-byId("image-vector-border-width").addEventListener("input", updateImageVectorStyleControls);
+const { toolbar } = editorWiring;
 installTooltips();
 projectNameInput.addEventListener("input", () => {
   projectNameIsUserValue = true;
@@ -1754,45 +1692,6 @@ new ResizeObserver(() => {
   resizeBoard();
   rasterPreview.updateSelectionScale();
 }).observe(stage);
-
-function renderZoomControls() {
-  zoomResetButton.textContent = zoomPercent(viewZoom);
-  zoomOutButton.disabled = viewZoom <= ZOOM_MIN;
-  zoomInButton.disabled = viewZoom >= ZOOM_MAX;
-}
-
-// Changes the view zoom only; the project and its millimetre values are untouched.
-// The content point under `anchor` (client coordinates) stays in place; by default that is the visible centre.
-function setViewZoom(level, anchor = null) {
-  const nextZoom = clampZoom(level);
-  if (nextZoom === viewZoom) return;
-  const stageBox = stage.getBoundingClientRect();
-  const before = artboard.getBoundingClientRect();
-  const point = anchor ?? {
-    x: stageBox.left + stage.clientLeft + stage.clientWidth / 2,
-    y: stageBox.top + stage.clientTop + stage.clientHeight / 2
-  };
-  viewZoom = nextZoom;
-  resizeBoard();
-  rasterPreview.updateSelectionScale();
-  renderZoomControls();
-  const after = artboard.getBoundingClientRect();
-  stage.scrollLeft += scrollDeltaToKeepAnchor(point.x, { start: before.left, size: before.width }, { start: after.left, size: after.width });
-  stage.scrollTop += scrollDeltaToKeepAnchor(point.y, { start: before.top, size: before.height }, { start: after.top, size: after.height });
-}
-
-zoomOutButton.addEventListener("click", () => setViewZoom(zoomByFactor(viewZoom, 1 / ZOOM_STEP)));
-zoomInButton.addEventListener("click", () => setViewZoom(zoomByFactor(viewZoom, ZOOM_STEP)));
-zoomResetButton.addEventListener("click", () => setViewZoom(ZOOM_DEFAULT));
-// Ctrl/Cmd + wheel (and trackpad pinch, which browsers report the same way) zooms the stage around the pointer.
-stage.addEventListener("wheel", (event) => {
-  if (!event.ctrlKey && !event.metaKey) return;
-  event.preventDefault();
-  setViewZoom(zoomByFactor(viewZoom, Math.exp(-event.deltaY * 0.002)), { x: event.clientX, y: event.clientY });
-}, { passive: false });
-renderZoomControls();
-const panToggle = document.getElementById("pan-toggle");
-if (panToggle) attachStagePan(stage, canvasController, panToggle);
 
 for (const button of document.querySelectorAll('[data-action="new"]')) button.addEventListener("click", addDocumentTab);
 for (const button of document.querySelectorAll('[data-action="import-svg"]')) {
