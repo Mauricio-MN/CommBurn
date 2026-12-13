@@ -48,17 +48,14 @@ import {
   locateMachinePosition,
   setPlaybackRapidMmPerMinute
 } from "./ui/machine-preview.js";
-import {
-  createPresentationDocument,
-  createPresentationSimulationDocument,
-  PRESENTATION_STEPS
-} from "./ui/presentation.js";
+import { createPresentationSimulationDocument } from "./ui/presentation.js";
 import { createEditorUtils } from "./ui/editor-utils.js";
 import { createDocumentControls } from "./ui/document-controls.js";
 import { createStage } from "./ui/stage.js";
 import { createSelectionInspector } from "./ui/selection-inspector.js";
 import { createPreview } from "./ui/preview.js";
 import { createDocumentIo } from "./ui/document-io.js";
+import { createPresentationController } from "./ui/presentation-controller.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -1410,341 +1407,64 @@ async function showMachinePreview() {
   }
 }
 
-function presentationUi() {
-  return {
-    card: byId("presentation-card"),
-    cursor: byId("presentation-cursor"),
-    dialog: byId("machine-preview-dialog")
-  };
-}
-
-function movePresentationUi(parent) {
-  const { card, cursor } = presentationUi();
-  parent.append(card, cursor);
-}
-
-function setPresentationInput(input, value) {
-  input.value = String(value);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-  input.dispatchEvent(new Event("change", { bubbles: true }));
-}
-
-function setPresentationStep(index, title, description, total = PRESENTATION_STEPS.length) {
-  byId("presentation-step-count").textContent = `${index} / ${total}`;
-  byId("presentation-step-label").textContent = i18n.t("ui.presentation.label");
-  byId("presentation-title").textContent = title;
-  byId("presentation-description").textContent = description;
-  byId("presentation-progress").max = total;
-  byId("presentation-progress").value = index;
-}
-
-function presentationCurrent(run) {
-  return presentationActive && run === presentationRun;
-}
-
-function waitPresentation(milliseconds, run) {
-  return new Promise((resolve) => {
-    let remaining = milliseconds;
-    const interval = setInterval(() => {
-      if (!presentationCurrent(run)) {
-        clearInterval(interval);
-        resolve(false);
-      } else if (!presentationPaused) {
-        remaining -= 40;
-        if (remaining <= 0) {
-          clearInterval(interval);
-          resolve(true);
-        }
-      }
-    }, 40);
-  });
-}
-
-async function movePresentationCursor(target, run) {
-  if (!target) throw new RangeError("O alvo da etapa da apresentação não existe.");
-  if (!presentationCurrent(run)) return false;
-  target.scrollIntoView({ block: "center", behavior: "auto" });
-  presentationTarget?.classList.remove("presentation-target");
-  presentationTarget = target;
-  target.classList.add("presentation-target");
-  const bounds = target.getBoundingClientRect();
-  const { cursor } = presentationUi();
-  cursor.style.left = `${bounds.left + Math.min(bounds.width / 2, 30) - 3}px`;
-  cursor.style.top = `${bounds.top + Math.min(bounds.height / 2, 20) - 2}px`;
-  if (!await waitPresentation(650, run)) return false;
-  cursor.classList.add("is-clicking");
-  const clicked = await waitPresentation(180, run);
-  cursor.classList.remove("is-clicking");
-  return clicked;
-}
-
-function savePresentationState() {
-  return {
-    currentDocument,
-    selectedId,
-    selectedIds: [...selectedIds],
-    activeLayerId,
-    nextId,
-    activeTool,
-    values: {
-      width: widthInput.value,
-      height: heightInput.value,
-      origin: readOrigin(),
-      text: textInput.value,
-      fontFamily: normalizeFontFamily(fontFamilyInput.value),
-      fontBold: byId("new-font-bold").checked,
-      fontItalic: byId("new-font-italic").checked,
-      newX: byId("new-x").value,
-      newY: byId("new-y").value,
-      shapeType: byId("new-shape-type").value,
-      shapeWidth: byId("new-shape-width").value,
-      shapeHeight: byId("new-shape-height").value
-    },
-    machineSimulationPlan,
-    machineSimulationDocument,
-    machineSimulationPlayback,
-    machineSimulationCompletedLines,
-    machineSimulationCanvasSize,
-    scroll: {
-      windowX: window.scrollX,
-      windowY: window.scrollY,
-      containers: [...document.querySelectorAll(".sidebar, .stage, #machine-preview-dialog")]
-        .map((element) => ({ element, left: element.scrollLeft, top: element.scrollTop }))
-    }
-  };
-}
-
-function restorePresentationState() {
-  const saved = presentationSnapshot;
-  if (!saved) return;
-  currentDocument = saved.currentDocument;
-  selectedId = saved.selectedId;
-  selectedIds = saved.selectedIds;
-  activeLayerId = saved.activeLayerId;
-  nextId = saved.nextId;
-  widthInput.value = saved.values.width;
-  heightInput.value = saved.values.height;
-  setOrigin(saved.values.origin);
-  textInput.value = saved.values.text;
-  fontFamilyInput.value = saved.values.fontFamily;
-  byId("new-font-bold").checked = saved.values.fontBold;
-  byId("new-font-italic").checked = saved.values.fontItalic;
-  fontSizeInput.value = saved.values.fontSize;
-  byId("new-x").value = saved.values.newX;
-  byId("new-y").value = saved.values.newY;
-  byId("new-shape-type").value = saved.values.shapeType;
-  byId("new-shape-type").dispatchEvent(new Event("change", { bubbles: true }));
-  byId("new-shape-width").value = saved.values.shapeWidth;
-  byId("new-shape-height").value = saved.values.shapeHeight;
-  machineSimulationPlan = saved.machineSimulationPlan;
-  machineSimulationDocument = saved.machineSimulationDocument;
-  machineSimulationPlayback = saved.machineSimulationPlayback;
-  machineSimulationCompletedLines = saved.machineSimulationCompletedLines;
-  machineSimulationCanvasSize = saved.machineSimulationCanvasSize;
-  toolbar.setTool(saved.activeTool);
-  syncInspector();
-  renderPreview();
-  window.scrollTo(saved.scroll.windowX, saved.scroll.windowY);
-  for (const position of saved.scroll.containers) {
-    if (!position.element.isConnected) continue;
-    position.element.scrollLeft = position.left;
-    position.element.scrollTop = position.top;
-  }
-  presentationSnapshot = null;
-}
-
-function finishPresentation() {
-  if (!presentationActive) return;
-  presentationRun += 1;
-  presentationActive = false;
-  presentationPaused = false;
-  document.body.classList.remove("presentation-active");
-  document.documentElement.classList.remove("presentation-active");
-  const { card, cursor, dialog } = presentationUi();
-  presentationTarget?.classList.remove("presentation-target");
-  presentationTarget = null;
-  setPresentationSubstepText("");
-  movePresentationUi(document.body);
-  card.hidden = true;
-  cursor.hidden = true;
-  if (dialog.open) {
-    presentationInternalClose = true;
-    dialog.close();
-  }
-  restorePresentationState();
-}
-
-function resetPresentationDemo() {
-  const { card, dialog } = presentationUi();
-  if (dialog.open) {
-    presentationInternalClose = true;
-    dialog.close();
-  }
-  movePresentationUi(document.body);
-  card.hidden = false;
-  presentationUi().cursor.hidden = false;
-  presentationTarget?.classList.remove("presentation-target");
-  presentationTarget = null;
-  presentationUi().cursor.classList.remove("is-clicking");
-  setPresentationSubstepText("");
-  currentDocument = createPresentationDocument();
-  selectedId = null;
-  selectedIds = [];
-  activeLayerId = currentDocument.layers[0].id;
-  nextId = 1;
-  toolbar.setTool("select");
-  widthInput.value = String(currentDocument.widthMm);
-  heightInput.value = String(currentDocument.heightMm);
-  setOrigin(currentDocument.origin);
-  syncInspector();
-  renderPreview();
-}
-
-async function animatePresentationSimulation(run) {
-  const timing = createMachinePlayback(machineSimulationPlan).timing;
-  const totalLines = createMachinePlayback(machineSimulationPlan).totalLines;
-  const durationMs = 5200;
-  let elapsed = 0;
-  while (elapsed < durationMs && presentationCurrent(run)) {
-    if (!await waitPresentation(50, run)) return;
-    if (presentationPaused) continue;
-    elapsed += 50;
-    const completed = Math.min(totalLines, timing.lineAtSeconds(timing.totalSeconds * elapsed / durationMs));
-    renderMachineSimulationProgress(completed, totalLines, "running");
-  }
-  if (presentationCurrent(run)) renderMachineSimulationProgress(totalLines, totalLines, "complete");
-}
-
-function presentationFieldName(target) {
-  const label = target.closest("label");
-  if (label) return label.childNodes[0]?.textContent.trim() || target.id;
-  return target.textContent.trim() || target.id;
-}
-
-function setPresentationSubstepText(text) {
-  const line = byId("presentation-substep");
-  line.textContent = text;
-  line.hidden = !text;
-}
-
-function setPresentationSubstep(item, target) {
-  const text = item.kind === "simulate"
-    ? i18n.t("ui.presentation.substeps.simulate")
-    : i18n.t(`ui.presentation.substeps.${item.kind}`, { field: presentationFieldName(target) });
-  setPresentationSubstepText(text);
-}
-
-async function typePresentationValue(input, value, run) {
-  input.focus({ preventScroll: true });
-  input.value = "";
-  for (const character of String(value)) {
-    input.value += character;
-    if (!await waitPresentation(110, run)) return false;
-  }
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-  input.dispatchEvent(new Event("change", { bubbles: true }));
-  return presentationCurrent(run);
-}
-
-async function simulatePresentationJob(run) {
-  const simulationDocument = createPresentationSimulationDocument(readDocument());
-  const plan = planGrblJob(simulationDocument, { maxSpindleSpeed: SIMULATOR_MAX_SPINDLE_SPEED });
-  showMachineSimulation(plan, simulationDocument, createMachinePlayback(plan).totalLines);
-  movePresentationUi(byId("machine-preview-dialog"));
-  await animatePresentationSimulation(run);
-  return presentationCurrent(run);
-}
-
-async function performPresentationSubstep(item, target, run) {
-  if (item.kind === "type") return typePresentationValue(target, item.value, run);
-  if (item.kind === "choose") {
-    setPresentationInput(target, item.value);
-    return presentationCurrent(run);
-  }
-  if (item.kind === "click") {
-    target.click();
-    if (target.id === "preview-machine-job") movePresentationUi(byId("machine-preview-dialog"));
-    return presentationCurrent(run);
-  }
-  if (item.kind === "simulate") return simulatePresentationJob(run);
-  throw new RangeError(`Ação de apresentação desconhecida: ${item.kind}`);
-}
-
-async function runPresentation(run) {
-  const { card } = presentationUi();
-  card.hidden = false;
-  byId("presentation-toggle").hidden = false;
-  byId("presentation-restart").hidden = true;
-  for (const [index, step] of PRESENTATION_STEPS.entries()) {
-    const title = i18n.t(`ui.presentation.steps.${step.key}.title`);
-    const description = i18n.t(`ui.presentation.steps.${step.key}.description`);
-    setPresentationStep(index + 1, title, description);
-    try {
-      for (const item of step.substeps) {
-        const target = document.querySelector(item.target);
-        if (!target) throw new RangeError(`O alvo da apresentação não existe: ${item.target}`);
-        setPresentationSubstep(item, target);
-        if (!await movePresentationCursor(target, run)) return;
-        if (!await performPresentationSubstep(item, target, run)) return;
-      }
-    } catch (error) {
-      showNotice(i18n.t("ui.presentation.failure", { error: formatError(error) }));
-      finishPresentation();
-      return;
-    }
-    if (!presentationCurrent(run)) return;
-    if (index < PRESENTATION_STEPS.length - 1 && !await waitPresentation(500, run)) return;
-  }
-  if (!presentationCurrent(run)) return;
-  setPresentationStep(
-    PRESENTATION_STEPS.length,
-    i18n.t("ui.presentation.completeTitle"),
-    i18n.t("ui.presentation.completeDescription")
-  );
-  byId("presentation-step-label").textContent = i18n.t("ui.presentation.completeLabel");
-  byId("presentation-toggle").hidden = true;
-  byId("presentation-restart").hidden = false;
-}
-
-function beginPresentation() {
-  if (machineBusy) {
-    showNotice(i18n.t("ui.presentation.busy"));
-    return;
-  }
-  if (presentationActive) return;
-  presentationSnapshot = savePresentationState();
-  presentationActive = true;
-  presentationPaused = false;
-  presentationRun += 1;
-  const run = presentationRun;
-  document.body.classList.add("presentation-active");
-  document.documentElement.classList.add("presentation-active");
-  resetPresentationDemo();
-  setPresentationPauseLabel(false);
-  void runPresentation(run);
-}
-
-function restartPresentation() {
-  if (!presentationActive) return;
-  presentationRun += 1;
-  const run = presentationRun;
-  presentationPaused = false;
-  resetPresentationDemo();
-  setPresentationPauseLabel(false);
-  void runPresentation(run);
-}
-
-function setPresentationPauseLabel(paused) {
-  presentationPaused = paused;
-  const button = byId("presentation-toggle");
-  button.textContent = i18n.t(paused ? "ui.presentation.resume" : "ui.presentation.pause");
-  button.setAttribute("aria-pressed", String(!paused));
-}
-
-function togglePresentationPlayback() {
-  setPresentationPauseLabel(!presentationPaused);
-}
-
+const presentationController = createPresentationController({
+  get SIMULATOR_MAX_SPINDLE_SPEED() { return SIMULATOR_MAX_SPINDLE_SPEED; },
+  get activeLayerId() { return activeLayerId; },
+  set activeLayerId(value) { activeLayerId = value; },
+  get activeTool() { return activeTool; },
+  set activeTool(value) { activeTool = value; },
+  get byId() { return byId; },
+  get currentDocument() { return currentDocument; },
+  set currentDocument(value) { currentDocument = value; },
+  get fontFamilyInput() { return fontFamilyInput; },
+  get fontSizeInput() { return fontSizeInput; },
+  get formatError() { return formatError; },
+  get heightInput() { return heightInput; },
+  get i18n() { return i18n; },
+  get machineBusy() { return machineBusy; },
+  set machineBusy(value) { machineBusy = value; },
+  get machineSimulationCanvasSize() { return machineSimulationCanvasSize; },
+  set machineSimulationCanvasSize(value) { machineSimulationCanvasSize = value; },
+  get machineSimulationCompletedLines() { return machineSimulationCompletedLines; },
+  set machineSimulationCompletedLines(value) { machineSimulationCompletedLines = value; },
+  get machineSimulationDocument() { return machineSimulationDocument; },
+  set machineSimulationDocument(value) { machineSimulationDocument = value; },
+  get machineSimulationPlan() { return machineSimulationPlan; },
+  set machineSimulationPlan(value) { machineSimulationPlan = value; },
+  get machineSimulationPlayback() { return machineSimulationPlayback; },
+  set machineSimulationPlayback(value) { machineSimulationPlayback = value; },
+  get nextId() { return nextId; },
+  set nextId(value) { nextId = value; },
+  get normalizeFontFamily() { return normalizeFontFamily; },
+  get presentationActive() { return presentationActive; },
+  set presentationActive(value) { presentationActive = value; },
+  get presentationInternalClose() { return presentationInternalClose; },
+  set presentationInternalClose(value) { presentationInternalClose = value; },
+  get presentationPaused() { return presentationPaused; },
+  set presentationPaused(value) { presentationPaused = value; },
+  get presentationRun() { return presentationRun; },
+  set presentationRun(value) { presentationRun = value; },
+  get presentationSnapshot() { return presentationSnapshot; },
+  set presentationSnapshot(value) { presentationSnapshot = value; },
+  get presentationTarget() { return presentationTarget; },
+  set presentationTarget(value) { presentationTarget = value; },
+  readDocument,
+  get readOrigin() { return readOrigin; },
+  renderMachineSimulationProgress,
+  get renderPreview() { return renderPreview; },
+  get selectedId() { return selectedId; },
+  set selectedId(value) { selectedId = value; },
+  get selectedIds() { return selectedIds; },
+  set selectedIds(value) { selectedIds = value; },
+  get setOrigin() { return setOrigin; },
+  showMachineSimulation,
+  get showNotice() { return showNotice; },
+  get syncInspector() { return syncInspector; },
+  get textInput() { return textInput; },
+  get toolbar() { return toolbar; },
+  get widthInput() { return widthInput; }
+});
+const { finishPresentation, beginPresentation, restartPresentation, togglePresentationPlayback } = presentationController;
 async function exportGcode() {
   await prepareRasters();
   const plan = createMachinePlan();
