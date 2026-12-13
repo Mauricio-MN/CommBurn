@@ -1,12 +1,11 @@
-import { createDocument, jobStartSettings, machineFrame, planGrblJob } from "./core/document.js";
+import { createDocument, jobStartSettings, planGrblJob } from "./core/document.js";
 import { createI18n } from "./core/i18n.js";
 import { ImageEditor as RasterImageEditor } from "../node_modules/@jodit/image-editor/dist/jodit-image-editor.js";
 import { DocumentHistory } from "./ui/history.js";
 import { PathEditor } from "./ui/path-editor.js";
 import { loadDesktopPlugins } from "./ui/plugins.js";
 import { createNativeMachineApi, isNativeApp } from "./machine/native-machine.js";
-import { availableJogAxes, machineAreaFromSettings } from "./machine/grbl.js";
-import { usableMotionSettings } from "./machine/job-time.js";
+import { machineAreaFromSettings } from "./machine/grbl.js";
 import { ZOOM_DEFAULT } from "./ui/zoom.js";
 import enCatalog from "./locales/en.js";
 import ptBrCatalog from "./locales/pt-BR.js";
@@ -29,6 +28,7 @@ import { createJobMarkers } from "./ui/job-markers.js";
 import { createMachineSimulationView } from "./ui/machine-simulation-view.js";
 import { createAppShell } from "./ui/app-shell.js";
 import { createActionWiring } from "./ui/action-wiring.js";
+import { createMachineControls } from "./ui/machine-controls.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -209,35 +209,6 @@ let activeDocumentTabId = "tab-1";
 let documentTabSequence = 1;
 const pathEditor = new PathEditor(byId("path-editor-dialog"));
 
-function getJogCoordinateFrame() {
-  return machineFrame({
-    widthMm: currentDocument.widthMm,
-    heightMm: currentDocument.heightMm,
-    origin: readOrigin()
-  });
-}
-
-function machineJogDirection(button, frame) {
-  const padDirection = MACHINE_JOG_PAD_DIRECTIONS[button.dataset.jogScreenDirection];
-  if (!padDirection) return Number(button.dataset.jogDirection);
-  const axisDirection = padDirection.axis === "X" ? frame.xDirection : frame.yDirection;
-  return padDirection.multiplier * axisDirection;
-}
-
-function updateJogDirectionLabels() {
-  const frame = getJogCoordinateFrame();
-  for (const button of machineJogButtons) {
-    const padDirection = MACHINE_JOG_PAD_DIRECTIONS[button.dataset.jogScreenDirection];
-    if (!padDirection) continue;
-    const direction = machineJogDirection(button, frame);
-    const sign = direction > 0 ? "+" : "−";
-    const label = i18n.t(`ui.machine.${padDirection.label}`, { sign });
-    button.textContent = `${padDirection.arrow}${padDirection.axis}${sign}`;
-    button.setAttribute("aria-label", label);
-    button.title = label;
-  }
-}
-
 const stageModule = createStage({
   get STAGE_ORIGIN() { return STAGE_ORIGIN; },
   get SVG_NS() { return SVG_NS; },
@@ -297,25 +268,6 @@ const { syncInspector, renderLayers, renderLayersForLocale, renderInspectorLocal
 // Set when a drag ends; the next model update keeps the already-shifted nodes instead of rebuilding them.
 let movePreviewPendingDrop = false;
 let movedNodesNeedTransformRefresh = false;
-function renderMachineState() {
-  machineState.textContent = machineStateParts.map((renderPart) => renderPart()).join("");
-}
-
-function setMachineState(key, values = {}) {
-  machineStateParts = [() => i18n.t(key, typeof values === "function" ? values() : values)];
-  renderMachineState();
-}
-
-function setMachineStateText(text) {
-  machineStateParts = [() => text];
-  renderMachineState();
-}
-
-function appendMachineState(key, values = {}) {
-  machineStateParts.push(() => ` ${i18n.t(key, typeof values === "function" ? values() : values)}`);
-  renderMachineState();
-}
-
 const previewModule = createPreview({
   get FieldValidationError() { return FieldValidationError; },
   get STAGE_ORIGIN() { return STAGE_ORIGIN; },
@@ -381,102 +333,47 @@ async function machineApi(path, method = "GET", body) {
   return result;
 }
 
-function updateMachineControls() {
-  updateJogDirectionLabels();
-  const maxSpindleSpeed = Number(byId("machine-smax").value);
-  const enabledLayers = currentDocument.layers.filter((layer) => layer.enabled);
-  const settingsAreValid = (machineSimulation || (Number.isFinite(maxSpindleSpeed) && maxSpindleSpeed > 0))
-    && enabledLayers.length > 0;
-  connectButton.disabled = machineConnected;
-  simulateMachineButton.disabled = machineConnected;
-  disconnectButton.disabled = !machineConnected || machineBusy || machineJogPending;
-  serialPathInput.disabled = machineConnected;
-  byId("discovered-ports").disabled = machineConnected;
-  byId("baud-rate").disabled = machineConnected;
-  byId("read-machine-settings").disabled = !machineConnected || machineSimulation || machineBusy || machineJogPending;
-  byId("read-machine-area").disabled = !machineConnected || machineSimulation || machineBusy || machineJogPending;
-  byId("machine-safety-check").hidden = machineSimulation;
-  const fontBlocked = missingFontElementIds.size > 0;
-  const dynamicPower = byId("laser-power-mode").value === "M4";
-  const dynamicBlocked = dynamicPower && machineConnected && !machineSimulation && controllerLaserMode !== 1;
-  const powerStatus = !dynamicPower ? "ui.machine.powerModeConstantHelp"
-    : machineSimulation ? "ui.machine.powerModeSimulated"
-      : !machineConnected ? "ui.machine.powerModeOffline"
-        : controllerLaserMode === 1 ? "ui.machine.powerModeReady"
-          : controllerLaserMode === 0 ? "ui.machine.powerModeDisabled" : "ui.machine.powerModeUnknown";
-  byId("laser-power-mode-status").textContent = i18n.t(powerStatus);
-  byId("machine-power-mode-status").textContent = i18n.t(powerStatus);
-  byId("laser-power-mode").disabled = machineBusy;
-  byId("missing-font-status").hidden = !fontBlocked;
-  byId("missing-font-status").textContent = fontBlocked ? i18n.t("ui.machine.missingFontBlocked", { count: missingFontElementIds.size }) : "";
-  simulateMachineButton.disabled ||= fontBlocked;
-  startMachineButton.disabled = !machineConnected || (!machineSimulation && !safetyCheckbox.checked) || !settingsAreValid || machineBusy || machineResetFailed || fontBlocked || dynamicBlocked;
-  startMachineButton.textContent = i18n.t(machineSimulation ? "ui.machine.simulateJob" : "ui.machine.sendJob");
-  const jobActive = machineConnected && machineBusy;
-  const stopping = machineJobStopRequested;
-  const jobEnabled = {
-    pause: jobActive && !stopping && !machineJobPaused,
-    resume: jobActive && !stopping && machineJobPaused,
-    stop: jobActive && !stopping
-  };
-  for (const button of machineJobControlButtons) button.disabled = !jobEnabled[button.dataset.machineJobControl];
-  byId("preview-machine-job").disabled = machineBusy && !machineSimulationLive;
-  byId("preview-machine-job").textContent = i18n.t(machineBusy && machineSimulationLive ? "ui.machine.returnToJob" : "ui.machine.preview");
-  for (const id of ["read-position", "set-zero", "home-machine"]) {
-    byId(id).disabled = !machineConnected || machineBusy || machineJogPending;
-  }
-  const jogAxes = new Set(controllerJogAxes.map(({ axis }) => axis));
-  const canJog = machineConnected && !machineSimulation && !machineBusy && !machineJogPending && !machineResetFailed && safetyCheckbox.checked;
-  byId("machine-jog-panel").hidden = !machineConnected || machineSimulation;
-  byId("machine-jog-axes-unavailable").hidden = jogAxes.size > 0;
-  byId("machine-jog-settings").hidden = jogAxes.size === 0;
-  byId("machine-jog-layout").hidden = jogAxes.size === 0;
-  byId("machine-jog-step").disabled = jogAxes.size === 0 || !machineConnected || machineSimulation || machineBusy || machineJogPending;
-  byId("machine-jog-pad").hidden = !jogAxes.has("X") && !jogAxes.has("Y");
-  byId("machine-jog-z").hidden = !jogAxes.has("Z");
-  machineJogFeed.disabled = !machineConnected || machineSimulation || machineBusy || machineJogPending || jogAxes.size === 0;
-  for (const button of machineJogButtons) {
-    button.hidden = !jogAxes.has(button.dataset.jogAxis);
-    button.disabled = !canJog || button.hidden;
-  }
-}
+const machineControls = createMachineControls({
+  get byId() { return byId; },
+  get connectButton() { return connectButton; },
+  get controllerJogAxes() { return controllerJogAxes; },
+  set controllerJogAxes(value) { controllerJogAxes = value; },
+  get controllerLaserMode() { return controllerLaserMode; },
+  set controllerLaserMode(value) { controllerLaserMode = value; },
+  get controllerMotionSettings() { return controllerMotionSettings; },
+  set controllerMotionSettings(value) { controllerMotionSettings = value; },
+  get currentDocument() { return currentDocument; },
+  get disconnectButton() { return disconnectButton; },
+  get formatError() { return formatError; },
+  get i18n() { return i18n; },
+  get MACHINE_JOG_PAD_DIRECTIONS() { return MACHINE_JOG_PAD_DIRECTIONS; },
+  get machineBusy() { return machineBusy; },
+  get machineConnected() { return machineConnected; },
+  get machineJobControlButtons() { return machineJobControlButtons; },
+  get machineJobPaused() { return machineJobPaused; },
+  get machineJobStopRequested() { return machineJobStopRequested; },
+  get machineJogButtons() { return machineJogButtons; },
+  get machineJogFeed() { return machineJogFeed; },
+  get machineJogPending() { return machineJogPending; },
+  get machineResetFailed() { return machineResetFailed; },
+  get machineSimulation() { return machineSimulation; },
+  get machineSimulationLive() { return machineSimulationLive; },
+  get machineState() { return machineState; },
+  get machineStateParts() { return machineStateParts; },
+  set machineStateParts(value) { machineStateParts = value; },
+  get missingFontElementIds() { return missingFontElementIds; },
+  get readOrigin() { return readOrigin; },
+  get safetyCheckbox() { return safetyCheckbox; },
+  get serialPathInput() { return serialPathInput; },
+  get showNotice() { return showNotice; },
+  get simulateMachineButton() { return simulateMachineButton; },
+  get startMachineButton() { return startMachineButton; }
+});
+const { getJogCoordinateFrame, machineJogDirection, renderMachineState, setMachineState, appendMachineState, updateMachineControls, controllerJobSettings, applyControllerSettings, reportControllerSettings } = machineControls;
 
 let controllerLaserMode = null;
 let controllerMotionSettings = null;
 let controllerJogAxes = [];
-
-function controllerJobSettings() {
-  return { laserPowerMode: byId("laser-power-mode").value };
-}
-
-function applyControllerSettings(settings) {
-  const maxSpindleSpeed = settings?.$30;
-  controllerLaserMode = settings?.$32 === 0 || settings?.$32 === 1 ? settings.$32 : null;
-  controllerMotionSettings = usableMotionSettings(settings) ? settings : null;
-  controllerJogAxes = availableJogAxes(settings);
-  const rapidLimits = [settings?.$110, settings?.$111].filter((value) => typeof value === "number" && value > 0);
-  setPlaybackRapidMmPerMinute(rapidLimits.length === 2 ? Math.min(...rapidLimits) : null);
-  if (typeof maxSpindleSpeed !== "number" || !Number.isFinite(maxSpindleSpeed) || maxSpindleSpeed <= 0) return false;
-  byId("machine-smax").value = String(maxSpindleSpeed);
-  return true;
-}
-
-function reportControllerSettings(result) {
-  const valid = applyControllerSettings(result.settingsRead === false ? null : result.settings);
-  if (valid) {
-    appendMachineState("ui.machine.settingsRead", { value: result.settings.$30 });
-    updateMachineControls();
-    return true;
-  }
-  const details = result.settingsError ?? i18n.t("ui.machine.settingsInvalid");
-  const message = i18n.t("ui.machine.settingsFailure", { details });
-    appendMachineState("ui.machine.settingsFailure", () => ({
-      details: result.settingsError ?? i18n.t("ui.machine.settingsInvalid")
-    }));
-  showNotice(message);
-  updateMachineControls();
-  return false;
-}
 
 async function restoreMachineConnection() {
   if (nativeMachineApi) {
