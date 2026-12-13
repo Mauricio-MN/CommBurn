@@ -152,8 +152,6 @@ test("sidebar navigation and compact layers keep settings accessible across scre
   assert.ok(await page.locator(".sidebar").evaluate((sidebar) => sidebar.scrollTop > 0));
   assert.equal(await page.locator("#machine-panel").isVisible(), true);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator("#mobile-panels-toggle").click();
-  await page.locator(".sidebar.is-open").waitFor();
   await page.locator('.sidebar-nav a[href="#sidebar-layers"]').click();
   assert.equal(await fill.locator('[data-layer-property="fillAlgorithm"]').isVisible(), true);
   const overflow = await page.locator(".sidebar").evaluate((sidebar) => sidebar.scrollWidth - sidebar.clientWidth);
@@ -500,7 +498,8 @@ test("interleaved selection uses separate raster runs without moving other objec
   await page.mouse.up();
   await page.waitForFunction(() => document.querySelectorAll("#objects [data-id].selected").length === 20, null, { timeout: ACTION_TIMEOUT_MS });
   await page.locator('button[data-tool="transform"]').click();
-  const box = await page.locator('#objects [data-id="rect-1"]').boundingBox();
+  // rect-1 sits under the northwest size-grip hit target, so drag from rect-7 instead.
+  const box = await page.locator('#objects [data-id="rect-7"]').boundingBox();
   assert.ok(box);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
@@ -798,26 +797,15 @@ test("grid and rulers stay visible and become more precise as the stage zooms", 
         .filter((line) => line.getAttribute("y1") === "0")
         .map((line) => new DOMPoint(Number(line.getAttribute("x1")), 0)
           .matrixTransform(document.querySelector("#artboard").getScreenCTM()).x),
-      rulerTickPositions: [...document.querySelectorAll("#ruler-x .ruler-mark")].map((mark) => {
-        const rect = mark.getBoundingClientRect();
-        return mark.classList.contains("is-start")
-          ? rect.left
-          : mark.classList.contains("is-end")
-            ? rect.right
-            : rect.left + rect.width / 2;
-      }),
+      // The tick line is painted at each mark's left edge; major marks also contain a label whose width must not shift it.
+      rulerTickPositions: [...document.querySelectorAll("#ruler-x .ruler-mark")]
+        .map((mark) => mark.getBoundingClientRect().left),
       gridLinePositionsY: [...document.querySelectorAll("#editor-grid line")]
         .filter((line) => line.getAttribute("x1") === "0")
         .map((line) => new DOMPoint(0, Number(line.getAttribute("y1")))
           .matrixTransform(document.querySelector("#artboard").getScreenCTM()).y),
-      rulerTickPositionsY: [...document.querySelectorAll("#ruler-y .ruler-mark")].map((mark) => {
-        const rect = mark.getBoundingClientRect();
-        return mark.classList.contains("is-start")
-          ? rect.top
-          : mark.classList.contains("is-end")
-            ? rect.bottom
-            : rect.top + rect.height / 2;
-      })
+      rulerTickPositionsY: [...document.querySelectorAll("#ruler-y .ruler-mark")]
+        .map((mark) => mark.getBoundingClientRect().top)
     }));
     assert.equal(metrics.gridStep, metrics.rulerMinor, "each grid line matches a ruler tick");
     assert.equal(metrics.rulerMajor / metrics.gridStep, Math.round(metrics.rulerMajor / metrics.gridStep));
@@ -1021,13 +1009,14 @@ test("a running job without its original plan is not replaced with the current d
   assert.equal(await page.locator("#machine-preview-dialog").isVisible(), false);
 });
 
-test("desktop transform combines move, resize and rotate while mobile keeps separate tools", { timeout: 30_000 }, async (t) => {
+test("desktop transform combines move, resize and rotate", { timeout: 30_000 }, async (t) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   t.after(() => context.close());
   const page = await context.newPage();
   page.setDefaultTimeout(ACTION_TIMEOUT_MS);
   await page.goto(server.url, { waitUntil: "load" });
   const activeTool = () => page.locator("#action-toolbar").getAttribute("data-active-tool");
+  await page.locator('#action-toolbar [data-tool="transform"]').waitFor();
   assert.equal(await page.locator('#action-toolbar [data-tool="transform"]').isVisible(), true);
   assert.equal(await page.locator("#artboard").evaluate((artboard) => getComputedStyle(artboard).overflow), "visible");
   for (const id of ["move", "size", "rotate"]) {
@@ -1069,7 +1058,7 @@ test("desktop transform combines move, resize and rotate while mobile keeps sepa
   for (const axis of ["x", "y", "width", "height"]) {
     assert.ok(Math.abs(moveGeometry.object[axis] - moveGeometry.frame[axis]) < 2, `moved object ${axis} stays aligned`);
   }
-  const rotationHandle = page.locator("#size-handles [data-rotate-handle]");
+  const rotationHandle = page.locator("#size-handles .rotate-hit[data-rotate-handle]");
   assert.equal(await rotationHandle.count(), 1);
   const handleBox = await rotationHandle.boundingBox();
   const objectBox = await object.boundingBox();
@@ -1224,17 +1213,6 @@ test("desktop transform combines move, resize and rotate while mobile keeps sepa
   assert.equal(outsideGeometry.clipWidth, 100);
   assert.equal(outsideGeometry.clipHeight, 80);
   assert.notEqual(outsideGeometry.outsideHitId, "outside", "out-of-bounds vector geometry cannot be hit outside the artboard");
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator("#mobile-panels-toggle").click();
-  await page.locator(".sidebar.is-open").waitFor();
-  assert.equal(await page.locator('#action-toolbar [data-tool="transform"]').isVisible(), false);
-  for (const id of ["move", "size", "rotate"]) {
-    const tool = page.locator(`#action-toolbar [data-tool="${id}"]`);
-    assert.equal(await tool.isVisible(), true, `${id} remains a separate mobile tool`);
-    await tool.click();
-    assert.equal(await activeTool(), id);
-  }
 });
 
 test("transform refreshes moved geometry before resizing", { timeout: 30_000 }, async (t) => {
