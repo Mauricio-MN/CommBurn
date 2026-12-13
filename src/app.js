@@ -14,11 +14,9 @@ import { isFontInstalled, missingFontNoticeText } from "./font-availability.js";
 
 import { parseProject, serializeProject } from "./core/project.js";
 import { ImageEditor as RasterImageEditor } from "../node_modules/@jodit/image-editor/dist/jodit-image-editor.js";
-import { CanvasController, getSelectionBounds } from "./ui/canvas-controller.js";
+import { CanvasController } from "./ui/canvas-controller.js";
 import { attachStagePan } from "./ui/stage-pan.js";
-import { snapMove } from "./ui/snap.js";
-import { workspaceIntervals } from "./ui/grid-intervals.js";
-import { renderSizeHandles } from "./ui/size-handles.js";
+
 import { RasterPreview } from "./ui/raster-preview.js";
 import { DocumentHistory } from "./ui/history.js";
 import { installShortcuts, SHORTCUTS } from "./ui/shortcuts.js";
@@ -61,6 +59,7 @@ import {
 } from "./ui/presentation.js";
 import { createEditorUtils } from "./ui/editor-utils.js";
 import { createDocumentControls } from "./ui/document-controls.js";
+import { createStage } from "./ui/stage.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -336,105 +335,27 @@ window.addEventListener("beforeunload", (event) => {
   event.returnValue = "";
 });
 
-// Space kept around the drawing for rulers and stage padding.
-const boardReserve = { stageHorizontal: 72, drawingInset: 42, stageVertical: 10 + 24 };
-const SNAP_THRESHOLD_MM = 2;
-let gridEnabled = false;
-function resizeBoard(widthMm = currentDocument.widthMm, heightMm = currentDocument.heightMm) {
-  const ratio = widthMm / heightMm;
-  const availableWidth = Math.max(0, stage.clientWidth - boardReserve.stageHorizontal);
-  const topRulerHeight = 27;
-  const availableHeight = Math.max(0, stage.clientHeight - boardReserve.stageVertical - topRulerHeight);
-  const drawingWidth = Math.min(1100, availableWidth - boardReserve.drawingInset, availableHeight * ratio) * viewZoom;
-  boardFrame.style.width = `${Math.max(0, drawingWidth) + 42}px`;
-  boardFrame.style.setProperty("--doc-ratio", `${widthMm} / ${heightMm}`);
-  const matrix = artboard.getScreenCTM();
-  const pixelsPerMm = Math.max(0.01, Math.abs(matrix?.a ?? artboard.clientWidth / widthMm));
-  const frame = machineFrame(currentDocument);
-  renderRuler(byId("ruler-x"), widthMm, pixelsPerMm, matrix, false, frame.originMm.xMm !== 0);
-  renderRuler(byId("ruler-y"), heightMm, pixelsPerMm, matrix, true, frame.originMm.yMm !== 0);
-  drawSizeHandles();
-  updateEditorGrid();
-  refreshCachedJobMarkers();
-}
-
-function updateEditorGrid() {
-  const grid = byId("editor-grid");
-  grid.replaceChildren();
-  const { widthMm, heightMm } = currentDocument;
-  const matrix = artboard.getScreenCTM();
-  const pixelsPerMm = Math.max(0.01, Math.abs(matrix?.a ?? artboard.clientWidth / widthMm));
-  const { gridStepMm: stepMm, majorIntervalMm } = workspaceIntervals(pixelsPerMm);
-  const pattern = byId("artboard-checkerboard-pattern");
-  pattern.setAttribute("width", String(stepMm * 2));
-  pattern.setAttribute("height", String(stepMm * 2));
-  for (const square of pattern.querySelectorAll("[data-checkerboard-square]")) {
-    square.setAttribute("width", String(stepMm));
-    square.setAttribute("height", String(stepMm));
-  }
-  const oppositeSquare = pattern.querySelector("[data-checkerboard-square='opposite']");
-  oppositeSquare.setAttribute("x", String(stepMm));
-  oppositeSquare.setAttribute("y", String(stepMm));
-  if (!gridEnabled) {
-    delete grid.dataset.stepMm;
-    return;
-  }
-  grid.dataset.stepMm = String(stepMm);
-  const addLine = (x1, y1, x2, y2, positionMm) => {
-    const line = document.createElementNS(SVG_NS, "line");
-    line.setAttribute("x1", String(x1));
-    line.setAttribute("y1", String(y1));
-    line.setAttribute("x2", String(x2));
-    line.setAttribute("y2", String(y2));
-    line.classList.add("editor-grid-line");
-    if (Math.abs(positionMm / majorIntervalMm - Math.round(positionMm / majorIntervalMm)) < 1e-6) {
-      line.classList.add("is-major");
-    }
-    grid.append(line);
-  };
-  for (let x = stepMm; x < widthMm; x += stepMm) addLine(x, 0, x, heightMm, x);
-  for (let y = stepMm; y < heightMm; y += stepMm) addLine(0, y, widthMm, y, y);
-}
-
-// Transform and size tools show a box with grab handles around the selection.
-function drawSizeHandles(bounds = null, previewTransform = null) {
-  const ids = new Set(selectedIds);
-  const selected = ["size", "transform"].includes(activeTool) ? currentDocument.elements.filter((element) => ids.has(element.id)) : [];
-  const pixelsPerMm = artboard.getScreenCTM?.()?.a;
-  const element = selected.length === 1 ? selected[0] : null;
-  const centerX = element?.type === "text" ? element.xMm : element ? element.xMm + element.widthMm / 2 : 0;
-  const centerY = element?.type === "text" ? element.yMm : element ? element.yMm + element.heightMm / 2 : 0;
-  const transform = previewTransform ?? {
-    rotationDeg: element?.rotationDeg ?? 0,
-    skewXDeg: element?.skewXDeg ?? 0,
-    skewYDeg: element?.skewYDeg ?? 0,
-    centerX,
-    centerY
-  };
-  const transformAttribute = `translate(${transform.dxMm ?? 0} ${transform.dyMm ?? 0}) translate(${transform.centerX ?? centerX} ${transform.centerY ?? centerY}) rotate(${transform.rotationDeg ?? element?.rotationDeg ?? 0}) skewX(${transform.skewXDeg ?? element?.skewXDeg ?? 0}) skewY(${transform.skewYDeg ?? element?.skewYDeg ?? 0}) translate(${- (transform.centerX ?? centerX)} ${- (transform.centerY ?? centerY)})`;
-  renderSizeHandles(sizeHandles, bounds ?? (selected.length ? getSelectionBounds(selected) : null), pixelsPerMm > 0 ? 1 / pixelsPerMm : 1, {
-    rotation: activeTool === "transform" && selected.length === 1,
-    transform: selected.length ? transformAttribute : ""
-  });
-}
-
-// Rotate and warp: the node takes the transform the renderer would give the changed object, so the drag stays cheap.
-function previewElementSelection(id, patch) {
-  const element = currentDocument.elements.find((candidate) => candidate.id === id);
-  if (!element) return;
-  const rendered = new DOMParser().parseFromString(
-    renderSvg({ ...currentDocument, elements: [{ ...element, ...patch }], origin: STAGE_ORIGIN }),
-    "image/svg+xml"
-  );
-  const transform = rendered.querySelector(`[id="${CSS.escape(id)}"]`)?.getAttribute("transform") ?? "";
-  rasterPreview.previewNodeTransforms([id], () => transform);
-}
-
-// Size drags move the handles with the preview, so the box follows the pointer without rebuilding the drawing.
-function previewMatrixSelection(ids, matrix, bounds, frameTransform = null) {
-  rasterPreview.previewMatrix(ids, matrix);
-  drawSizeHandles(bounds, frameTransform);
-}
+const stageModule = createStage({
+  get STAGE_ORIGIN() { return STAGE_ORIGIN; },
+  get SVG_NS() { return SVG_NS; },
+  get activeTool() { return activeTool; },
+  set activeTool(value) { activeTool = value; },
+  get artboard() { return artboard; },
+  get boardFrame() { return boardFrame; },
+  get byId() { return byId; },
+  get currentDocument() { return currentDocument; },
+  set currentDocument(value) { currentDocument = value; },
+  get rasterPreview() { return rasterPreview; },
+  refreshCachedJobMarkers,
+  get renderRuler() { return renderRuler; },
+  get selectedIds() { return selectedIds; },
+  set selectedIds(value) { selectedIds = value; },
+  get sizeHandles() { return sizeHandles; },
+  get stage() { return stage; },
+  get viewZoom() { return viewZoom; },
+  set viewZoom(value) { viewZoom = value; }
+});
+const { resizeBoard, drawSizeHandles, previewElementSelection, previewMatrixSelection, snapMoveDelta } = stageModule;
 
 function syncInspector() {
   const inspector = byId("object-inspector");
@@ -614,32 +535,6 @@ const rasterPreview = new RasterPreview(artboard, objects);
 let movePreviewPendingDrop = false;
 let movedNodesNeedTransformRefresh = false;
 
-let snapEnabled = false;
-
-// The magnet uses the same step as the visible grid and rulers.
-function currentGridStepMm() {
-  const matrix = artboard.getScreenCTM();
-  const pixelsPerMm = Math.max(0.01, Math.abs(matrix?.a ?? artboard.clientWidth / currentDocument.widthMm));
-  return workspaceIntervals(pixelsPerMm).gridStepMm;
-}
-
-function snapMoveDelta(ids, bounds, delta) {
-  if (!snapEnabled) return delta;
-  const moving = new Set(ids);
-  const others = currentDocument.elements
-    .filter((element) => !moving.has(element.id))
-    .map((element) => getSelectionBounds([element]));
-  return snapMove(bounds, delta, others, { gridMm: currentGridStepMm(), thresholdMm: SNAP_THRESHOLD_MM });
-}
-
-const snapButton = byId("snap-toggle");
-snapButton.addEventListener("click", () => {
-  snapEnabled = !snapEnabled;
-  snapButton.setAttribute("aria-pressed", String(snapEnabled));
-});
-
-const gridButton = byId("grid-toggle");
-
 // Phone widths show the tools sheet through a floating button; only the mobile build has these elements.
 const toolsSheet = byId("workspace-sidebar");
 const toolsSheetToggle = document.getElementById("mobile-panels-toggle");
@@ -681,11 +576,6 @@ if (toolsSheetToggle && toolsSheetScrim) {
   toolsSheetGrip.addEventListener("pointerup", endSheetDrag);
   toolsSheetGrip.addEventListener("pointercancel", endSheetDrag);
 }
-gridButton.addEventListener("click", () => {
-  gridEnabled = !gridEnabled;
-  gridButton.setAttribute("aria-pressed", String(gridEnabled));
-  updateEditorGrid();
-});
 
 function previewMoveSelection(ids, dxMm, dyMm) {
   rasterPreview.preview(ids, dxMm, dyMm);
