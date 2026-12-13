@@ -33,7 +33,6 @@ import {
 } from "./ui/field-validation.js";
 import enCatalog from "./locales/en.js";
 import ptBrCatalog from "./locales/pt-BR.js";
-import { canMoveElementsToLayer } from "./core/image-layers.js";
 
 import {
   createMachinePlayback,
@@ -55,6 +54,7 @@ import { createPresentationController } from "./ui/presentation-controller.js";
 import { createImageEditor } from "./ui/image-editor.js";
 import { createImageVectorizer } from "./ui/image-vectorizer.js";
 import { createInspectorFields } from "./ui/inspector-fields.js";
+import { createSelectionOps } from "./ui/selection-ops.js";
 
 const byId = (id) => document.getElementById(id);
 const savedLocale = (() => {
@@ -1519,236 +1519,35 @@ const inspectorFields = createInspectorFields({
   get widthInput() { return widthInput; }
 });
 const { openPathEditor, newDocument, renderDocumentFields, syncQuickProperties, revealInspector } = inspectorFields;
-const objectContextMenu = byId("object-context-menu");
-
-function hideObjectContextMenu() {
-  objectContextMenu.hidden = true;
-}
-
-function showObjectContextMenu({ id, clientX, clientY }) {
-  if (!selectedIds.includes(id)) selectObjectWithOptions(id);
-  renderContextLayerMenu();
-  objectContextMenu.hidden = false;
-  const { width, height } = objectContextMenu.getBoundingClientRect();
-  objectContextMenu.style.left = `${Math.max(0, Math.min(clientX, window.innerWidth - width - 8))}px`;
-  objectContextMenu.style.top = `${Math.max(0, Math.min(clientY, window.innerHeight - height - 8))}px`;
-  objectContextMenu.querySelector("button")?.focus();
-}
-
-function renderContextLayerMenu() {
-  byId("context-layer-list").replaceChildren(...currentDocument.layers.map((layer, index) => {
-    const item = document.createElement("button");
-    item.className = "context-menu-item";
-    item.type = "button";
-    item.role = "menuitem";
-    item.dataset.contextLayer = layer.id;
-    item.disabled = layer.locked;
-    const swatch = document.createElement("span");
-    swatch.className = "context-swatch";
-    swatch.style.backgroundColor = layer.color;
-    item.append(swatch, getLayerDisplayName(layer, index));
-    return item;
-  }));
-}
-
-function moveSelectionToLayer(layerId) {
-  const target = currentDocument.layers.find((layer) => layer.id === layerId);
-  if (!target || target.locked) return;
-  const movableIds = new Set(selectedIds.filter((id) => {
-    const element = currentDocument.elements.find((candidate) => candidate.id === id);
-    return element && !currentDocument.layers.find((layer) => layer.id === element.layerId)?.locked;
-  }));
-  if (movableIds.size === 0) return;
-  if (!canMoveElementsToLayer(currentDocument.elements, movableIds, layerId)) {
-    showNotice(i18n.t("ui.layers.kindMismatch"));
-    syncInspector();
-    return;
-  }
-  try {
-    currentDocument = createDocument({
-      ...currentDocument,
-      elements: currentDocument.elements.map((element) => movableIds.has(element.id) ? { ...element, layerId } : element)
-    });
-    activeLayerId = layerId;
-    syncInspector();
-    renderPreview();
-    commitHistory();
-  } catch (error) {
-    showNotice(error);
-  }
-}
-
-objectContextMenu.addEventListener("click", (event) => {
-  if (event.target.closest(".context-submenu > .context-menu-item")) return;
-  const layerId = event.target.closest("[data-context-layer]")?.dataset.contextLayer;
-  if (layerId) {
-    hideObjectContextMenu();
-    moveSelectionToLayer(layerId);
-    return;
-  }
-  const action = event.target.closest("[data-context-action]")?.dataset.contextAction;
-  hideObjectContextMenu();
-  if (action === "properties") revealInspector();
-  if (action === "duplicate") duplicateSelectedObject();
-  if (action === "copy") copySelectedObjects();
-  if (action === "remove") removeSelectedObject();
+const selectionOps = createSelectionOps({
+  get activeLayerId() { return activeLayerId; },
+  set activeLayerId(value) { activeLayerId = value; },
+  get byId() { return byId; },
+  get commitHistory() { return commitHistory; },
+  get copiedElements() { return copiedElements; },
+  set copiedElements(value) { copiedElements = value; },
+  get currentDocument() { return currentDocument; },
+  set currentDocument(value) { currentDocument = value; },
+  get generatedLayerNames() { return generatedLayerNames; },
+  get getLayerDisplayName() { return getLayerDisplayName; },
+  get i18n() { return i18n; },
+  get nextId() { return nextId; },
+  set nextId(value) { nextId = value; },
+  get noticeLog() { return noticeLog; },
+  get pasteSequence() { return pasteSequence; },
+  set pasteSequence(value) { pasteSequence = value; },
+  get readDocument() { return readDocument; },
+  get renderPreview() { return renderPreview; },
+  get revealInspector() { return revealInspector; },
+  get selectObjectWithOptions() { return selectObjectWithOptions; },
+  get selectedId() { return selectedId; },
+  set selectedId(value) { selectedId = value; },
+  get selectedIds() { return selectedIds; },
+  set selectedIds(value) { selectedIds = value; },
+  get showNotice() { return showNotice; },
+  get syncInspector() { return syncInspector; }
 });
-byId("copy-notice").addEventListener("click", async () => {
-  if (!noticeLog.value) return;
-  try {
-    await navigator.clipboard.writeText(noticeLog.value);
-  } catch {
-    noticeLog.select();
-    document.execCommand("copy");
-  }
-});
-document.addEventListener("pointerdown", (event) => {
-  if (!objectContextMenu.hidden && !objectContextMenu.contains(event.target)) hideObjectContextMenu();
-});
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") hideObjectContextMenu();
-});
-
-function removeSelectedObject() {
-  if (selectedIds.length === 0) return;
-  const selected = currentDocument.elements.filter((element) => selectedIds.includes(element.id));
-  if (selected.some((element) => currentDocument.layers.find((layer) => layer.id === element.layerId)?.locked)) {
-    showNotice("Desbloqueie todas as camadas selecionadas antes de remover objetos.");
-    return;
-  }
-  currentDocument = createDocument({
-    ...currentDocument,
-    elements: currentDocument.elements.filter((element) => !selectedIds.includes(element.id))
-  });
-  selectedIds = [];
-  selectedId = null;
-  syncInspector();
-  renderPreview();
-  commitHistory();
-}
-
-function copySelectedObjects() {
-  const selected = currentDocument.elements.filter((element) => selectedIds.includes(element.id));
-  if (selected.length === 0) {
-    showNotice("Selecione ao menos um objeto para copiar.");
-    return;
-  }
-  copiedElements = selected.map((element) => ({ ...element }));
-  pasteSequence = 0;
-  showNotice(`${copiedElements.length} objeto(s) copiado(s). Selecione a camada de destino e use Ctrl+V.`);
-}
-
-function pasteCopiedObjects() {
-  try {
-    if (copiedElements.length === 0) {
-      showNotice("Nenhum objeto copiado. Selecione objetos e use Ctrl+C primeiro.");
-      return;
-    }
-    const targetLayer = currentDocument.layers.find((layer) => layer.id === activeLayerId);
-    if (!targetLayer || targetLayer.locked) {
-      throw new Error("Selecione uma camada de destino desbloqueada antes de colar.");
-    }
-    pasteSequence += 1;
-    const offsetMm = pasteSequence * 5;
-    const pasted = copiedElements.map((element) => ({
-      ...element,
-      id: `${element.type}-${crypto.randomUUID()}`,
-      xMm: element.xMm + offsetMm,
-      yMm: element.yMm + offsetMm,
-      layerId: targetLayer.id
-    }));
-    currentDocument = createDocument({
-      ...readDocument(),
-      elements: [...currentDocument.elements, ...pasted]
-    });
-    selectedIds = pasted.map((element) => element.id);
-    selectedId = selectedIds.at(-1);
-    syncInspector();
-    renderPreview();
-    commitHistory();
-    showNotice(`${pasted.length} objeto(s) colado(s) na camada "${targetLayer.name}".`);
-  } catch (error) {
-    showNotice(error);
-  }
-}
-
-function duplicateSelectedObject() {
-  try {
-    const baseDocument = readDocument();
-    const selected = baseDocument.elements.filter((element) => selectedIds.includes(element.id));
-    if (selected.length === 0) return;
-    if (selected.some((element) => baseDocument.layers.find((layer) => layer.id === element.layerId)?.locked)) {
-      throw new Error("Desbloqueie todas as camadas selecionadas antes de duplicar objetos.");
-    }
-    const duplicates = selected.map((element) => ({
-      ...element,
-      id: `${element.type}-${nextId++}`,
-      xMm: element.xMm + 5,
-      yMm: element.yMm + 5
-    }));
-    currentDocument = createDocument({ ...baseDocument, elements: [...baseDocument.elements, ...duplicates] });
-    selectedIds = duplicates.map((element) => element.id);
-    selectedId = selectedIds.at(-1);
-    syncInspector();
-    renderPreview();
-    commitHistory();
-  } catch (error) {
-    showNotice(error);
-  }
-}
-
-function duplicateLayer(layerId) {
-  try {
-    const source = currentDocument.layers.find((layer) => layer.id === layerId);
-    if (!source) throw new RangeError("A camada a duplicar não foi encontrada.");
-    const sourceIndex = currentDocument.layers.findIndex((layer) => layer.id === source.id);
-    const baseName = i18n.t("ui.layers.copyName", { name: getLayerDisplayName(source, sourceIndex) });
-    let name = baseName;
-    let suffix = 2;
-    while (currentDocument.layers.some((layer) => layer.name === name)) {
-      name = `${baseName} ${suffix++}`;
-    }
-    const duplicate = {
-      ...source,
-      id: `layer-${crypto.randomUUID()}`,
-      name,
-      locked: false
-    };
-    const sourceElements = currentDocument.elements.filter((element) => element.layerId === source.id);
-    const duplicatedElements = sourceElements.map((element) => ({
-      ...element,
-      id: `${element.type}-${crypto.randomUUID()}`,
-      layerId: duplicate.id
-    }));
-    const layerIndex = currentDocument.layers.findIndex((layer) => layer.id === source.id);
-    const layers = [...currentDocument.layers];
-    layers.splice(layerIndex + 1, 0, duplicate);
-    currentDocument = createDocument({
-      ...readDocument(),
-      layers,
-      elements: [...currentDocument.elements, ...duplicatedElements]
-    });
-    generatedLayerNames.set(duplicate.id, {
-      kind: "copy",
-      sourceId: source.id,
-      sourceName: getLayerDisplayName(source, sourceIndex),
-      suffix: name === baseName ? "" : ` ${suffix - 1}`
-    });
-    activeLayerId = duplicate.id;
-    selectedIds = duplicatedElements.map((element) => element.id);
-    selectedId = selectedIds.at(-1) ?? null;
-    syncInspector();
-    renderPreview();
-    commitHistory();
-    showNotice(i18n.t("ui.layers.duplicateNotice", {
-      name: getLayerDisplayName(source, sourceIndex),
-      count: duplicatedElements.length
-    }));
-  } catch (error) {
-    showNotice(error);
-  }
-}
-
+const { showObjectContextMenu, moveSelectionToLayer, removeSelectedObject, copySelectedObjects, pasteCopiedObjects, duplicateSelectedObject, duplicateLayer } = selectionOps;
 function restoreDocument(snapshot) {
   currentDocument = createDocument(snapshot);
   widthInput.value = currentDocument.widthMm;
