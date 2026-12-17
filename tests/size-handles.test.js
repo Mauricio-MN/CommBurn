@@ -21,6 +21,17 @@ test("edge handles stretch one axis and keep the opposite edge fixed", () => {
   assert.deepEqual(west.bounds, { left: 0, top: 20, right: 30, bottom: 60 });
 });
 
+test("side handles keep proportions by growing the perpendicular axis about its midline", () => {
+  const east = resizeBounds(box, "e", { x: 50, y: 999 }, { proportional: true });
+  assert.deepEqual(east.bounds, { left: 10, top: 0, right: 50, bottom: 80 });
+  assert.equal(east.sx, 2);
+  assert.equal(east.sy, 2);
+  const north = resizeBounds(box, "n", { x: 999, y: 0 }, { proportional: true });
+  assert.deepEqual(north.bounds, { left: 5, top: 0, right: 35, bottom: 60 });
+  assert.equal(north.sx, 1.5);
+  assert.equal(north.sy, 1.5);
+});
+
 test("corner handles keep proportions when asked and stretch freely otherwise", () => {
   const proportional = resizeBounds(box, "se", { x: 50, y: 70 }, { proportional: true });
   // Width asks for 2x and height for 1.25x: the larger factor wins and the north-west corner stays put.
@@ -45,7 +56,7 @@ test("resizing never goes below 0.1 mm or flips, and zero-size axes are left alo
   assert.throws(() => resizeBounds(box, "x", { x: 0, y: 0 }), /desconhecida/);
 });
 
-test("elements follow the selection box; images stretch and text scales uniformly", () => {
+test("elements follow the selection box; images stretch and text stretches on the dragged axis", () => {
   const { bounds, sx, sy } = resizeBounds(box, "se", { x: 50, y: 100 });
   const rect = { id: "r", type: "rect", xMm: 20, yMm: 40, widthMm: 10, heightMm: 20 };
   assert.deepEqual(scaleElementPatch(rect, box, bounds, sx, sy), { xMm: 30, yMm: 60, widthMm: 20, heightMm: 40 });
@@ -57,9 +68,32 @@ test("elements follow the selection box; images stretch and text scales uniforml
   const textBox = { left: 10, top: 20, right: 20, bottom: 30 };
   const wide = resizeBounds(textBox, "e", { x: 30, y: 0 });
   const patch = scaleElementPatch(text, textBox, wide.bounds, wide.sx, wide.sy);
-  assert.equal(patch.fontSizeMm, 20);
+  assert.equal(patch.fontSizeMm, 10);
+  assert.equal(patch.stretchX, 2);
   assert.equal(patch.xMm, 10);
-  assert.equal(patch.yMm, 40);
+  assert.equal(patch.yMm, 30);
+});
+
+test("corner resizes give text independent height and width factors", () => {
+  const text = { id: "t", type: "text", xMm: 10, yMm: 30, fontSizeMm: 10, stretchX: 1.5 };
+  const textBox = { left: 10, top: 20, right: 20, bottom: 30 };
+  const corner = resizeBounds(textBox, "se", { x: 30, y: 50 });
+  const patch = scaleElementPatch(text, textBox, corner.bounds, corner.sx, corner.sy);
+  assert.equal(corner.sx, 2);
+  assert.equal(corner.sy, 3);
+  assert.equal(patch.fontSizeMm, 30);
+  assert.equal(patch.stretchX, 1.5 * 2 / 3);
+  assert.equal(patch.xMm, 10);
+  assert.equal(patch.yMm, 50);
+});
+
+test("a vertical text drag grows the height and keeps the glyph width", () => {
+  const text = { id: "t", type: "text", xMm: 10, yMm: 30, fontSizeMm: 10 };
+  const textBox = { left: 10, top: 20, right: 20, bottom: 30 };
+  const tall = resizeBounds(textBox, "s", { x: 0, y: 50 });
+  const patch = scaleElementPatch(text, textBox, tall.bounds, tall.sx, tall.sy);
+  assert.equal(patch.fontSizeMm, 10 * tall.sy);
+  assert.equal(patch.stretchX, 1 / tall.sy);
 });
 
 test("an image patch from the size tool is accepted by the document model", () => {

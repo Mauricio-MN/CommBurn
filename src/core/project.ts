@@ -8,7 +8,8 @@ import {
 } from "./project-conversions.js";
 import type { ProjectCorrection, ProjectEnvelope } from "./project-conversions.js";
 
-const MAX_PROJECT_BYTES = 50 * 1024 * 1024;
+// Saved and opened projects are read as one JSON string, so the limit stays well below JS string limits.
+export const MAX_PROJECT_BYTES = 256 * 1024 * 1024;
 
 // The document input createDocument accepts; it validates and normalizes
 // every field, so callers may pass a partial or untrusted shape.
@@ -23,7 +24,7 @@ export function serializeProject(input: ProjectDocumentInput): string {
     document
   }, null, 2);
   if (new TextEncoder().encode(source).byteLength > MAX_PROJECT_BYTES) {
-    throw new CommBurnRangeError("project.tooLarge", { maxBytes: MAX_PROJECT_BYTES }, { message: "The exported project exceeds the 50 MB limit" });
+    throw new CommBurnRangeError("project.tooLarge", { maxBytes: MAX_PROJECT_BYTES }, { message: `The exported project exceeds the ${MAX_PROJECT_BYTES / (1024 * 1024)} MB limit` });
   }
   return source;
 }

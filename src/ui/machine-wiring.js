@@ -4,6 +4,7 @@
 // exactly as composed in app.js; no movement or origin logic lives here
 // beyond reading the current UI settings.
 import { planGrblJob } from "../core/document.js";
+import { systemOutlineFontPayload } from "./system-outline-fonts.js";
 import { machineAreaFromSettings } from "../machine/grbl.js";
 import { setPlaybackRapidMmPerMinute } from "./machine-preview.js";
 
@@ -199,6 +200,7 @@ export function createMachineWiring(ctx) {
       const result = await ctx.machineApi("/api/job", "POST", {
         safetyConfirmed: ctx.safetyCheckbox.checked,
         document: documentModel,
+        systemFonts: systemOutlineFontPayload(documentModel.elements),
         settings
       });
       ctx.machineBusy = true;

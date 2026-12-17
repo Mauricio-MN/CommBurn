@@ -151,10 +151,10 @@ test("raster bounds include wide strokes beyond SVG geometry bounds", async () =
   try {
     const preview = new RasterPreview(artboard, {}, { render: async () => "data:image/png;base64,abc" });
     const image = await preview.imageFor([node]);
-    assert.equal(image.getAttribute("x"), -22);
-    assert.equal(image.getAttribute("y"), -22);
-    assert.equal(image.getAttribute("width"), 64);
-    assert.equal(image.getAttribute("height"), 54);
+    assert.equal(image.getAttribute("x"), -28);
+    assert.equal(image.getAttribute("y"), -28);
+    assert.equal(image.getAttribute("width"), 76);
+    assert.equal(image.getAttribute("height"), 66);
   } finally {
     Object.assign(globalThis, saved);
   }

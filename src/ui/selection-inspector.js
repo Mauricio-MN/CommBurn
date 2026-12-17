@@ -2,6 +2,7 @@
 // The document/selection state itself stays in app.js, accessed through ctx getters/setters.
 import { RasterPreview } from "./raster-preview.js";
 import { createDocument } from "../core/document.js";
+import { hasOutlineFont } from "../core/text-to-path.js";
 import { getInspectorSections } from "./inspector-state.js";
 import { selectMany as mergeSelection, selectOne } from "./selection.js";
 
@@ -38,14 +39,17 @@ export function createSelectionInspector(ctx) {
     ctx.byId("inspector-kind").textContent = `${ctx.i18n.t(`ui.inspector.type.${selected.type}`)} · ${selected.id}`;
     ctx.byId("shape-properties").hidden = isText;
     ctx.byId("object-lock-ratio-field").hidden = isText;
-    ctx.byId("restore-ratio").hidden = !["path", "image", "svg-image"].includes(selected.type);
+    ctx.byId("restore-ratio").hidden = !["text", "path", "image", "svg-image"].includes(selected.type);
     ctx.byId("object-text").value = isText ? selected.text : "";
     ctx.byId("object-font").value = selected.fontFamily ?? "sans-serif";
     ctx.byId("object-font-bold").checked = selected.fontWeight === "bold";
     ctx.byId("object-font-italic").checked = selected.fontStyle === "italic";
     const fontMissing = isText && ctx.missingFontElementIds.has(selected.id);
-    ctx.byId("missing-font-hint").hidden = !fontMissing;
-    ctx.byId("missing-font-hint").textContent = fontMissing ? ctx.i18n.t("ui.inspector.missingFont", { fontFamily: selected.fontFamily }) : "";
+    const fontNoOutline = isText && !fontMissing && !hasOutlineFont(selected.fontFamily);
+    ctx.byId("missing-font-hint").hidden = !fontMissing && !fontNoOutline;
+    ctx.byId("missing-font-hint").textContent = fontMissing
+      ? ctx.i18n.t("ui.inspector.missingFont", { fontFamily: selected.fontFamily })
+      : fontNoOutline ? ctx.i18n.t("ui.inspector.systemFontNoOutline", { fontFamily: selected.fontFamily }) : "";
     ctx.byId("object-x").value = selected.xMm;
     ctx.byId("object-y").value = selected.yMm;
     ctx.byId("object-width").value = selected.widthMm ?? "";

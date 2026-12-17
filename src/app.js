@@ -219,6 +219,7 @@ const stageModule = createStage({
   get byId() { return byId; },
   get currentDocument() { return currentDocument; },
   set currentDocument(value) { currentDocument = value; },
+  get objects() { return objects; },
   get rasterPreview() { return rasterPreview; },
   get refreshCachedJobMarkers() { return refreshCachedJobMarkers; },
   get renderRuler() { return renderRuler; },

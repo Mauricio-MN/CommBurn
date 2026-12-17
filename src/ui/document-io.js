@@ -2,9 +2,16 @@
 // Document state stays in app.js and is accessed through ctx.
 import { createDocument, renderSvg } from "../core/document.js";
 import { fitImportedToTable, importSvgTree, nextImportIdPrefix, validateSvgSource } from "../core/svg-import.js";
-import { missingFontNoticeText } from "../font-availability.js";
+import { clearFontAvailability, missingFontNoticeText } from "../font-availability.js";
 import { moveImagesToLayer } from "../core/image-layers.js";
-import { inspectProjectSource, parseProject, serializeProject } from "../core/project.js";
+import { inspectProjectSource, MAX_PROJECT_BYTES, parseProject, serializeProject } from "../core/project.js";
+import { prepareSystemOutlineFonts } from "./system-outline-fonts.js";
+
+async function hasWritePermission(handle) {
+  const mode = { mode: "readwrite" };
+  if (await handle.queryPermission(mode) === "granted") return true;
+  return await handle.requestPermission(mode) === "granted";
+}
 
 export function createDocumentIo(ctx) {
   function addText() {
@@ -68,27 +75,26 @@ export function createDocumentIo(ctx) {
     ctx.showNotice("SVG exportado com medidas em milímetros.");
   }
 
-  async function saveProject() {
+  async function saveProject({ saveAs = false } = {}) {
     const saveHistory = ctx.history;
     const contents = serializeProject(ctx.readDocument());
-    const suggestedName = ctx.getProjectFilename("commburn.json");
+    const suggestedName = ctx.getProjectFilename("cbj");
     const desktop = globalThis.commburnDesktop;
+    const target = saveAs ? null : saveHistory.fileTarget;
     if (desktop?.saveProject) {
-      const currentPath = saveHistory.fileTarget?.path ?? null;
+      const currentPath = target?.path ?? null;
       const savedPath = await desktop.saveProject({ contents, suggestedName, filePath: currentPath });
       if (!savedPath) return;
       saveHistory.markSaved({ path: savedPath });
     } else if (typeof globalThis.showSaveFilePicker === "function") {
       try {
-        let handle = saveHistory.fileTarget?.handle;
-        if (!handle) {
-          handle = await globalThis.showSaveFilePicker({
-            suggestedName,
-            types: [{ description: "CommBurn", accept: { "application/json": [".json"] } }]
-          });
-        }
-        const mode = { mode: "readwrite" };
-        if (await handle.queryPermission(mode) !== "granted" && await handle.requestPermission(mode) !== "granted") {
+        let handle = target?.handle;
+        if (handle && !await hasWritePermission(handle)) handle = null;
+        handle ??= await globalThis.showSaveFilePicker({
+          suggestedName,
+          types: [{ description: "CommBurn", accept: { "application/json": [".cbj"] } }]
+        });
+        if (!await hasWritePermission(handle)) {
           throw new Error("Permissão de escrita negada para o arquivo do projeto.");
         }
         const writable = await handle.createWritable();
@@ -170,9 +176,9 @@ export function createDocumentIo(ctx) {
     return missingFontNoticeText(ctx.currentDocument.elements, ctx.missingFontElementIds, ctx.i18n.t);
   }
 
-  async function importProjectFile(file) {
-    if (file.size === 0 || file.size > 50 * 1024 * 1024) {
-      throw new RangeError("O projeto deve ter entre 1 byte e 50 MB.");
+  async function importProjectFile(file, { filePath = null } = {}) {
+    if (file.size === 0 || file.size > MAX_PROJECT_BYTES) {
+      throw new RangeError(`O projeto deve ter entre 1 byte e ${MAX_PROJECT_BYTES / (1024 * 1024)} MB.`);
     }
     const source = await file.text();
     // Older format versions are never corrected silently: known per-version
@@ -192,7 +198,7 @@ export function createDocumentIo(ctx) {
       if (!accepted) return;
     }
     const imported = parseProject(source);
-    ctx.projectNameInput.value = file.name.replace(/(?:\.commburn)?\.json$/i, "") || ctx.i18n.t("app.unsavedProject");
+    ctx.projectNameInput.value = file.name.replace(/(?:\.commburn)?\.(?:cbj|json)$/i, "") || ctx.i18n.t("app.unsavedProject");
     ctx.projectNameIsUserValue = true;
     ctx.currentDocument = imported;
     ctx.generatedLayerNames.clear();
@@ -203,11 +209,25 @@ export function createDocumentIo(ctx) {
     ctx.heightInput.value = imported.heightMm;
     ctx.setOrigin(imported.origin);
     ctx.history.reset(imported);
-    ctx.history.markSaved(null);
+    ctx.history.markSaved(filePath ? { path: filePath } : null);
     ctx.syncInspector();
     ctx.renderPreview();
     ctx.renderSaveState();
+    // The project's installed fonts are read now, without waiting for a click in a font field,
+    // then the stage and the notice are refreshed with the result.
+    await readProjectSystemFonts(imported);
+    ctx.renderPreview();
     ctx.showNotice(`Projeto CommBurn carregado e validado.${missingFontNotice()}`);
+  }
+
+  // Unreadable fonts are not an error here: the stage keeps its fallback and the planner reports them.
+  async function readProjectSystemFonts(documentModel) {
+    try {
+      await prepareSystemOutlineFonts(documentModel.elements);
+    } catch {
+      // Permission denied or unsupported browser: the missing-font notice explains what is unavailable.
+    }
+    clearFontAvailability();
   }
 
 

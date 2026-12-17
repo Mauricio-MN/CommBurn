@@ -3,6 +3,7 @@
 // creation and G-code export. Planning semantics live in core/document;
 // this module only gathers the current UI settings exactly as before.
 import { jobStartSettings, planGrblJob } from "../core/document.js";
+import { prepareSystemOutlineFonts } from "./system-outline-fonts.js";
 
 export function createMachinePlanning(ctx) {
   function machineMaxSpindleSpeed(allowDefaultSmax = false) {
@@ -42,6 +43,8 @@ export function createMachinePlanning(ctx) {
   }
 
   async function prepareRasters(documentModel = ctx.readDocument()) {
+    // Text outlines of system fonts need their file bytes before any planning step.
+    await prepareSystemOutlineFonts(documentModel.elements);
     const rasters = {};
     for (const element of documentModel.elements) {
       if (element.type !== "image") continue;

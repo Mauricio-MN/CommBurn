@@ -62,7 +62,7 @@ function snapshot(artboard, nodes) {
   }
   const pixelsPerMm = Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d));
   if (!(pixelsPerMm > 0)) throw new Error("Cannot rasterize an unscaled artboard");
-  const padding = 2 / pixelsPerMm;
+  const padding = 8 / pixelsPerMm;
   left -= padding;
   top -= padding;
   right += padding;

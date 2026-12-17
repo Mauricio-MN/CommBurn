@@ -28,7 +28,7 @@ export function createActionWiring(ctx) {
       if (!file) return;
       if (file?.type === "image/svg+xml" || file?.name.toLowerCase().endsWith(".svg")) {
         await ctx.importSvgFile(file);
-      } else if (file?.type === "application/json" || file?.name.toLowerCase().endsWith(".json")) {
+      } else if (file?.type === "application/json" || /\.(?:cbj|json)$/i.test(file?.name ?? "")) {
         await ctx.importProjectFile(file);
       } else {
         await ctx.openImageEditor(file);
@@ -39,11 +39,39 @@ export function createActionWiring(ctx) {
       event.target.value = "";
     }
   });
+  const desktop = globalThis.commburnDesktop;
+  if (desktop?.takeOpenedProjectFiles) {
+    const openDesktopProjectFiles = async () => {
+      for (const entry of await desktop.takeOpenedProjectFiles()) {
+        if (entry.error) {
+          ctx.showNotice(entry.error);
+          continue;
+        }
+        try {
+          // Unsaved work stays in its tab; the opened project gets a new one.
+          const hasWork = ctx.history.isDirty() || ctx.currentDocument.elements.length > 0;
+          const tabCount = ctx.documentTabs.length;
+          if (hasWork) {
+            ctx.addDocumentTab();
+            if (ctx.documentTabs.length === tabCount) continue;
+          }
+          await ctx.importProjectFile({ name: entry.name, size: entry.size, text: async () => entry.contents }, { filePath: entry.filePath });
+        } catch (error) {
+          ctx.showNotice(error);
+        }
+      }
+    };
+    desktop.onOpenedProjectFiles(() => { openDesktopProjectFiles().catch((error) => ctx.showNotice(error)); });
+    void openDesktopProjectFiles();
+  }
   for (const button of document.querySelectorAll('[data-action="export"]')) button.addEventListener("click", () => {
     try { ctx.exportSvg(); } catch (error) { ctx.showNotice(error); }
   });
   for (const button of document.querySelectorAll('[data-action="export-project"], [data-action="save-project"]')) button.addEventListener("click", () => {
     ctx.saveProject().catch((error) => ctx.showNotice(error));
+  });
+  for (const button of document.querySelectorAll('[data-action="save-project-as"]')) button.addEventListener("click", () => {
+    ctx.saveProject({ saveAs: true }).catch((error) => ctx.showNotice(error));
   });
   for (const button of document.querySelectorAll('[data-action="preview-machine"]')) {
     button.addEventListener("click", ctx.showMachinePreview);

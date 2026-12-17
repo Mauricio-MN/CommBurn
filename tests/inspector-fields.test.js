@@ -15,7 +15,8 @@ function makeElement(id = "") {
     min: "",
     max: "",
     dataset: {},
-    addEventListener() {},
+    listeners: {},
+    addEventListener(type, listener) { this.listeners[type] = listener; },
     querySelectorAll: () => [],
     querySelector: () => null,
     closest: () => null,
@@ -29,7 +30,7 @@ function makeElement(id = "") {
   };
 }
 
-function setup() {
+function setup(overrides = {}) {
   const elements = new Map();
   const byId = (id) => {
     if (!elements.has(id)) elements.set(id, makeElement(id));
@@ -91,6 +92,7 @@ function setup() {
     removeSelectedObject() {},
     duplicateSelectedObject() {}
   };
+  Object.defineProperties(ctx, overrides);
   for (const name of Object.keys(state)) {
     Object.defineProperty(ctx, name, {
       get() { return state[name]; },
@@ -99,6 +101,25 @@ function setup() {
   }
   return { module: createInspectorFields(ctx), state, elements, calls };
 }
+
+test("selection actions are read on click, not while the inspector is wired", () => {
+  let ready = false;
+  const calls = { remove: 0, duplicate: 0 };
+  const lazyAction = (key) => ({
+    get() {
+      if (!ready) throw new ReferenceError(`${key} before initialization`);
+      return () => { calls[key] += 1; };
+    }
+  });
+  const { elements } = setup({
+    removeSelectedObject: lazyAction("remove"),
+    duplicateSelectedObject: lazyAction("duplicate")
+  });
+  ready = true;
+  elements.get("remove-selection").listeners.click();
+  elements.get("duplicate-selection").listeners.click();
+  assert.deepEqual(calls, { remove: 1, duplicate: 1 });
+});
 
 test("resizing a raster image through the inspector stretches it to the new box", () => {
   const { module, elements, calls } = setup();

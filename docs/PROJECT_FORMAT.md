@@ -2,16 +2,18 @@
 
 ## Versão atual
 
-O envelope persistido é JSON UTF-8 no formato `commburn-project`. A versão 4 acrescenta padrões de preenchimento vetorial à lista de algoritmos da camada:
+O envelope persistido é JSON UTF-8 no formato `commburn-project`. A versão 5 acrescenta `stretchX` aos textos, para esticar a largura dos glifos independentemente da altura:
 
 ```json
 {
   "format": "commburn-project",
-  "version": 4,
+  "version": 5,
   "units": "mm",
   "document": {}
 }
 ```
+
+A extensão padrão é `.cbj`. Arquivos `.commburn.json` e `.json` antigos continuam sendo importados; o nome do arquivo não altera o conteúdo. No app desktop, abrir um `.cbj` pelo sistema carrega o projeto (em nova aba se houver trabalho não salvo).
 
 A versão do formato editável é independente da versão do aplicativo em `package.json`. O modelo dentro de `document` continua sendo validado por `createDocument`; coordenadas, dimensões, fontes, camadas e objetos conservam seus valores e identificadores.
 
@@ -27,9 +29,11 @@ A conversão v2→v3 apenas avança a versão. Textos antigos não têm `fontWei
 
 A conversão v3→v4 apenas avança a versão: algoritmos existentes mantêm seus valores e comportamento. A fixture v3 está em `tests/fixtures/project-v3.json`.
 
+A conversão v4→v5 apenas avança a versão. Textos antigos não têm `stretchX`; eles são lidos como `1`, a proporção própria da fonte, então a aparência não muda. `fontSizeMm` continua sendo a altura do em. `stretchX` é adimensional, finito e maior que zero, e multiplica a largura dos glifos em torno do ponto de ancoragem, antes de rotação e inclinação. A fixture v4 está em `tests/fixtures/project-v4.json`.
+
 ## Tolerâncias por versão e diálogo de correção
 
-O registro `PROJECT_VERSION_TOLERANCES` em `src/core/project-conversions.js` declara o que cada versão publicada tolera que a atual não tolera (v1 sem `units`, v2 sem peso/estilo de texto, v3 sem algoritmos de padrão). `inspectProjectSource` lista as correções conhecidas, uma por passo de versão, sem carregar nada; a UI mostra essas correções num diálogo e só carrega após o usuário aceitar — cancelar não altera o documento atual nem o arquivo. Arquivo na versão atual não tem correções e abre como sempre. Desvio fora do registro não é tolerado: unidade declarada diferente de `mm`, por exemplo, é recusada em qualquer versão em vez de reinterpretada, assim como versões futuras. Nova tolerância só entra com a versão que a introduziu, sua conversão e sua entrada no registro.
+O registro `PROJECT_VERSION_TOLERANCES` em `src/core/project-conversions.js` declara o que cada versão publicada tolera que a atual não tolera (v1 sem `units`, v2 sem peso/estilo de texto, v3 sem algoritmos de padrão, v4 sem esticamento horizontal de texto). `inspectProjectSource` lista as correções conhecidas, uma por passo de versão, sem carregar nada; a UI mostra essas correções num diálogo e só carrega após o usuário aceitar — cancelar não altera o documento atual nem o arquivo. Arquivo na versão atual não tem correções e abre como sempre. Desvio fora do registro não é tolerado: unidade declarada diferente de `mm`, por exemplo, é recusada em qualquer versão em vez de reinterpretada, assim como versões futuras. Nova tolerância só entra com a versão que a introduziu, sua conversão e sua entrada no registro.
 
 ## TABUS
 

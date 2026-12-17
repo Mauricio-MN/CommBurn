@@ -34,6 +34,7 @@ export default Object.freeze({
       import: "Import file",
       export: "Export",
       saveProject: "Save editable project",
+      saveProjectAs: "Save editable project as…",
       svg: "Export SVG",
       machine: "Machine",
       previewGrbl: "Preview GRBL process",
@@ -167,6 +168,7 @@ export default Object.freeze({
       loadSystemFonts: "List system fonts",
       systemFontsUnsupported: "This browser does not expose installed fonts. Type the font name instead.",
       systemFontsDenied: "Permission to read installed fonts was denied. Type the font name instead.",
+      systemFontChoice: "{family} (system font, no G-code outline)",
       noFontMatches: "No fonts match your search. You can still type a font name.",
       sansSerif: "Sans serif",
       serif: "Serif",
@@ -230,6 +232,7 @@ export default Object.freeze({
       selected: "Selected object",
       selectedCount: { one: "{count} object selected", other: "{count} objects selected" },
       missingFont: "Font “{fontFamily}” is not installed on this computer. Choose another font to unlock sending.",
+      systemFontNoOutline: "'{fontFamily}' is a system font. G-code reads its file from this computer (Chrome or Edge, with font access allowed).",
       multiHelp: "Drag to move all. Use Shift-click or a marquee to adjust the selection; Delete and Duplicate apply to all.",
       text: "Text",
       font: "Font",
@@ -524,7 +527,7 @@ export default Object.freeze({
     tools: {
       select: { label: "Select", description: "Click an object or drag a box; Shift-click adds or removes items." },
       move: { label: "Move", description: "Drag an object to reposition it in millimetres." },
-      size: { label: "Size", description: "Drag the box handles to resize; corners keep proportions (hold Shift to free them)." },
+      size: { label: "Size", description: "Drag the box handles to resize; with Keep proportions on, every handle keeps them (hold Shift to invert for one drag)." },
       edit: { label: "Edit", description: "Select an object and edit its numeric properties." },
       rotate: { label: "Rotate", description: "Drag around the object to set its angle." },
       warp: { label: "Warp", description: "Drag to warp; use fields for precise adjustments." },
@@ -580,7 +583,8 @@ export default Object.freeze({
       outsideWorkArea: "Element {id} extends outside the document work area.",
       outsideMachineArea: "The job would move the head outside the machine bed. Nothing was exported.",
       unsupportedTextGlyph: "The bundled vector fonts do not support character '{character}'.",
-      unsupportedTextFont: "Laser text needs a bundled outline font. '{fontFamily}' is a system font: use sans-serif, serif, or monospace for G-code.",
+      unsupportedTextFont: "Could not read the system font '{fontFamily}' for the laser outline. Allow font access in Chrome or Edge, or use sans-serif, serif, or monospace.",
+      unreadableTextFont: "The file of system font '{fontFamily}' could not be read as an outline font.",
       textTooLong: "Text exceeds the {limit}-character vector limit.",
       textTooComplex: "Text exceeds the {limit}-segment vector limit.",
     },
@@ -621,7 +625,8 @@ export default Object.freeze({
       correction: {
         unitsMm: "Version {fromVersion} → {toVersion}: the file declares no units; coordinates will be read as millimetres, as they were in that version.",
         textStyleNormal: "Version {fromVersion} → {toVersion}: text without font weight/style will read as normal, without changing its appearance.",
-        patternFillAlgorithms: "Version {fromVersion} → {toVersion}: existing fill algorithms keep their meaning; pattern fills become available."
+        patternFillAlgorithms: "Version {fromVersion} → {toVersion}: existing fill algorithms keep their meaning; pattern fills become available.",
+        textStretch: "Version {fromVersion} → {toVersion}: text without a horizontal stretch keeps its font proportions, as it did in that version."
       }
     }
   }

@@ -83,7 +83,7 @@ export function createEditorUtils(ctx) {
     const baseName = ctx.projectNameInput.value.trim()
       .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-")
       .replace(/[. ]+$/g, "");
-    return `${baseName || "Trabalho sem título"}.${extension}`;
+    return `${baseName || "Gravura sem título"}.${extension}`;
   }
 
   function downloadFile(contents, filename, type) {

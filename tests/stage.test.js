@@ -56,6 +56,7 @@ function setup() {
     get viewZoom() { return state.viewZoom; },
     stage: { clientWidth: 1000, clientHeight: 700 },
     boardFrame: makeElement("board-frame"),
+    objects: makeElement("objects"),
     artboard: {
       clientWidth: 720,
       getScreenCTM: () => ({ a: 4, d: 4, e: 0, f: 0 })

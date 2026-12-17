@@ -431,6 +431,15 @@ test("sidebar notice log and layer submenu exist once and translate in both loca
   }
 });
 
+test("font picker shows a dropdown chevron so the text input reads as a list selector", () => {
+  const rules = parseCssRules(readFileSync(new URL("../src/styles.css", import.meta.url), "utf8"));
+  const chevron = declarationsFor(rules, ".font-picker::after");
+  assert.ok(chevron, "styles.css must define the font picker chevron");
+  assert.equal(chevron.position, "absolute");
+  assert.equal(chevron["pointer-events"], "none");
+  assert.ok(declarationsFor(rules, ".font-picker input")["padding-right"], "font picker input must reserve space for the chevron");
+});
+
 test("quick properties panel floats over the canvas instead of resizing the stage", () => {
   const rules = parseCssRules(readFileSync(new URL("../src/styles.css", import.meta.url), "utf8"));
   const declarations = declarationsFor(rules, ".quick-properties");
@@ -611,7 +620,12 @@ test("text creation and inspector expose accessible, previewable font pickers an
       getBoundingClientRect: () => ({ top: 0, bottom: 100 }),
       contains: () => false,
       scrollIntoView() {},
-      focus() {},
+      focus() {
+        element.focusCount = (element.focusCount ?? 0) + 1;
+      },
+      blur() {
+        element.blurCount = (element.blurCount ?? 0) + 1;
+      },
       click() {
         element.listeners.get("click")?.();
       },
@@ -621,7 +635,19 @@ test("text creation and inspector expose accessible, previewable font pickers an
     };
     return element;
   };
-  const ownerDocument = { createElement: () => makeElement(), addEventListener() {}, activeElement: null };
+  const created = [];
+  const documentListeners = new Map();
+  const ownerDocument = {
+    createElement: () => {
+      const element = makeElement();
+      created.push(element);
+      return element;
+    },
+    addEventListener(type, handler) {
+      documentListeners.set(type, handler);
+    },
+    activeElement: null
+  };
   const input = makeElement();
   input.id = "font-family";
   input.value = "";
@@ -636,6 +662,19 @@ test("text creation and inspector expose accessible, previewable font pickers an
   assert.equal(input.attributes.get("aria-controls"), "font-family-options");
   input.listeners.get("focus")();
   assert.equal(input.attributes.get("aria-expanded"), "true");
+
+  // Choosing an option leaves the field, so keyboard tool shortcuts are not typed into the font name.
+  const firstOption = created.find((element) => element.attributes.get("role") === "option");
+  firstOption.click();
+  assert.equal(input.value, "Arial");
+  assert.equal(input.blurCount, 1);
+  assert.equal(input.focusCount ?? 0, 0, "the picker must not refocus the field after a choice");
+
+  // A canvas click while the field has focus releases it, so tool keys are not typed into the name.
+  ownerDocument.activeElement = input;
+  documentListeners.get("pointerdown")({ target: {} });
+  assert.equal(input.blurCount, 2);
+  ownerDocument.activeElement = null;
 
   // Bold/italic choices survive into the rendered document.
   const documentModel = createDocument({

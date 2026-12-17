@@ -14,3 +14,9 @@ test("the proprietary editor theme is bundled only in MSIX and Windows test buil
   assert.equal(includesTheme(testInstallerBuild), true);
   assert.equal(includesTheme(msixBuild), true);
 });
+
+test("the .cbj project extension is registered in every desktop build", () => {
+  for (const build of [standardBuild, testInstallerBuild, msixBuild]) {
+    assert.ok(build.fileAssociations.some(({ ext, role }) => ext === "cbj" && role === "Editor"));
+  }
+});

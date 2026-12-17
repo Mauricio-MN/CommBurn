@@ -86,6 +86,15 @@
     "directories": {
       "output": "dist"
     },
+    "fileAssociations": [
+      {
+        "ext": "cbj",
+        "name": "CommBurn project",
+        "description": "CommBurn editable project",
+        "role": "Editor",
+        "mimeType": "application/json"
+      }
+    ],
     "mac": {
       "target": [
         "dmg",

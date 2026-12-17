@@ -175,7 +175,8 @@ export function createFontPicker(input, { getFonts, fontFaceSet, emptyText }) {
         input.dispatchEvent(new Event("input", { bubbles: true }));
         input.dispatchEvent(new Event("change", { bubbles: true }));
         close();
-        input.focus();
+        // Leave the field so tool shortcuts (V, T, M...) are not typed into the font name.
+        input.blur();
       });
       listbox.append(option);
     });
@@ -214,7 +215,10 @@ export function createFontPicker(input, { getFonts, fontFaceSet, emptyText }) {
     }, 0);
   });
   ownerDocument.addEventListener("pointerdown", (event) => {
-    if (!wrapper.contains(event.target)) close();
+    if (wrapper.contains(event.target)) return;
+    close();
+    // Canvas pointer handlers can cancel focus changes, so release the field explicitly.
+    if (ownerDocument.activeElement === input) input.blur();
   });
 
   return {

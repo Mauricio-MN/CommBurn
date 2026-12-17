@@ -6,7 +6,7 @@ export default Object.freeze({
   },
   app: {
     title: "CommBurn — Editor vetorial",
-    unsavedProject: "Trabalho sem título"
+    unsavedProject: "Gravura sem título"
   },
   ui: {
     validation: {
@@ -34,6 +34,7 @@ export default Object.freeze({
       import: "Importar arquivo",
       export: "Exportar",
       saveProject: "Salvar projeto editável",
+      saveProjectAs: "Salvar projeto editável como…",
       svg: "Exportar SVG",
       machine: "Máquina",
       previewGrbl: "Pré-visualizar processamento GRBL",
@@ -167,6 +168,7 @@ export default Object.freeze({
       loadSystemFonts: "Listar fontes do sistema",
       systemFontsUnsupported: "Este navegador não expõe as fontes instaladas. Digite o nome da fonte.",
       systemFontsDenied: "A permissão para ler as fontes instaladas foi negada. Digite o nome da fonte.",
+      systemFontChoice: "{family} (fonte do sistema, sem contorno para G-code)",
       noFontMatches: "Nenhuma fonte corresponde à busca. Você ainda pode digitar o nome.",
       sansSerif: "Sem serifa",
       serif: "Com serifa",
@@ -230,6 +232,7 @@ export default Object.freeze({
       selected: "Objeto selecionado",
       selectedCount: { one: "{count} objeto selecionado", other: "{count} objetos selecionados" },
       missingFont: "A fonte “{fontFamily}” não está instalada neste computador. Escolha outra fonte para liberar o envio.",
+      systemFontNoOutline: "'{fontFamily}' é fonte do sistema. O G-code lê o arquivo dela neste computador (Chrome ou Edge, com acesso às fontes permitido).",
       multiHelp: "Arraste para mover todos. Use Shift+clique ou uma caixa para ajustar a seleção; Delete e Duplicar atuam em todos.",
       text: "Texto",
       font: "Fonte",
@@ -524,7 +527,7 @@ export default Object.freeze({
     tools: {
       select: { label: "Selecionar", description: "Clique em um objeto ou arraste uma caixa; Shift+clique adiciona ou remove itens." },
       move: { label: "Mover", description: "Arraste um objeto para reposicioná-lo em milímetros." },
-      size: { label: "Tamanho", description: "Arraste as alças da caixa para redimensionar; nos cantos a proporção é mantida (Shift libera)." },
+      size: { label: "Tamanho", description: "Arraste as alças da caixa para redimensionar; com Manter proporção ativo, todas as alças a mantêm (Shift inverte só nesse arraste)." },
       edit: { label: "Editar", description: "Selecione um objeto e edite suas propriedades numéricas." },
       rotate: { label: "Rotacionar", description: "Arraste ao redor do objeto para definir seu ângulo." },
       warp: { label: "Distorcer", description: "Arraste para distorcer; use os campos para ajustes precisos." },
@@ -580,7 +583,8 @@ export default Object.freeze({
       outsideWorkArea: "O elemento {id} está fora da área de trabalho do documento.",
       outsideMachineArea: "O trabalho moveria a cabeça para fora do leito da máquina. Nada foi exportado.",
       unsupportedTextGlyph: "As fontes vetoriais incorporadas não oferecem o caractere '{character}'.",
-      unsupportedTextFont: "O texto do laser precisa de uma fonte de contorno incluída. '{fontFamily}' é fonte do sistema: use sem serifa, com serifa ou monoespaçada para o G-code.",
+      unsupportedTextFont: "Não foi possível ler a fonte do sistema '{fontFamily}' para o contorno do laser. Permita o acesso às fontes no Chrome ou no Edge, ou use sem serifa, com serifa ou monoespaçada.",
+      unreadableTextFont: "O arquivo da fonte do sistema '{fontFamily}' não pôde ser lido como fonte de contorno.",
       textTooLong: "O texto excede o limite vetorial de {limit} caracteres.",
       textTooComplex: "O texto excede o limite vetorial de {limit} segmentos.",
     },
@@ -621,7 +625,8 @@ export default Object.freeze({
       correction: {
         unitsMm: "Versão {fromVersion} → {toVersion}: o arquivo não declara unidades; as coordenadas serão lidas como milímetros, como eram naquela versão.",
         textStyleNormal: "Versão {fromVersion} → {toVersion}: textos sem peso/estilo de fonte serão lidos como normal, sem mudar a aparência.",
-        patternFillAlgorithms: "Versão {fromVersion} → {toVersion}: algoritmos de preenchimento existentes mantêm o significado; padrões vetoriais passam a ser aceitos."
+        patternFillAlgorithms: "Versão {fromVersion} → {toVersion}: algoritmos de preenchimento existentes mantêm o significado; padrões vetoriais passam a ser aceitos.",
+        textStretch: "Versão {fromVersion} → {toVersion}: textos sem esticamento horizontal mantêm as proporções da fonte, como nessa versão."
       }
     }
   }

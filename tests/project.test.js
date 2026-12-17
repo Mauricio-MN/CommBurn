@@ -31,6 +31,18 @@ test("editable projects round-trip document dimensions, origin, layers, and obje
   assert.equal(JSON.parse(serialized).units, "mm");
 });
 
+test("projects larger than the former 50 MB limit still save and reopen", () => {
+  const largeText = "a".repeat(60 * 1024 * 1024);
+  const document = createDocument({
+    widthMm: 180,
+    heightMm: 120,
+    elements: [{ id: "big", type: "text", xMm: 10, yMm: 20, text: largeText, fontSizeMm: 4 }]
+  });
+  const parsed = parseProject(serializeProject(document));
+
+  assert.equal(parsed.elements[0].text.length, largeText.length);
+});
+
 test("version 1 editable projects migrate to the current version without visual or model loss", async () => {
   const legacySource = await readFile(new URL("./fixtures/project-v1.json", import.meta.url), "utf8");
   const legacyEnvelope = JSON.parse(legacySource);
@@ -65,10 +77,33 @@ test("version 3 projects migrate without changing model, SVG, or fill settings",
   const envelope = JSON.parse(source);
   const expected = createDocument(envelope.document);
   const migrated = parseProject(source);
-  assert.equal(convertProjectEnvelope(envelope).version, 4);
+  assert.equal(convertProjectEnvelope(envelope).version, CURRENT_PROJECT_VERSION);
   assert.deepEqual(migrated, expected);
   assert.equal(renderSvg(migrated), renderSvg(expected));
   assert.deepEqual(parseProject(serializeProject(migrated)), expected);
+});
+
+test("version 4 text migrates to proportional stretch without changing its SVG or model", async () => {
+  const source = await readFile(new URL("./fixtures/project-v4.json", import.meta.url), "utf8");
+  const envelope = JSON.parse(source);
+  const expected = createDocument(envelope.document);
+  const migrated = parseProject(source);
+  assert.equal(convertProjectEnvelope(envelope).version, 5);
+  assert.equal(migrated.elements[1].stretchX, 1);
+  assert.deepEqual(migrated, expected);
+  assert.equal(renderSvg(migrated), renderSvg(expected));
+});
+
+test("stretched text round-trips and renders a horizontal scale", () => {
+  const document = createDocument({
+    widthMm: 60,
+    heightMm: 30,
+    elements: [{ id: "label", type: "text", xMm: 4, yMm: 15, text: "Wide", fontSizeMm: 6, stretchX: 1.5 }]
+  });
+  const parsed = parseProject(serializeProject(document));
+
+  assert.equal(parsed.elements[0].stretchX, 1.5);
+  assert.match(renderSvg(parsed), /scale\(1\.5 1\)/);
 });
 
 test("bold and italic text round-trips through the project format", () => {
@@ -114,7 +149,7 @@ test("known per-version tolerances are listed as corrections before loading", as
   const inspected = inspectProjectSource(legacySource);
   assert.equal(inspected.version, 1);
   assert.deepEqual(inspected.corrections.map(({ fromVersion, toVersion }) => [fromVersion, toVersion]),
-    [[1, 2], [2, 3], [3, 4]]);
+    [[1, 2], [2, 3], [3, 4], [4, 5]]);
   assert.ok(inspected.corrections.every(({ code }) => code.startsWith("project.correction.")));
 
   const current = serializeProject(createDocument({ widthMm: 60, heightMm: 30 }));
@@ -122,7 +157,7 @@ test("known per-version tolerances are listed as corrections before loading", as
 });
 
 test("declared non-millimetre units are not a known tolerance of any version", () => {
-  for (const version of [1, 2, 3, 4]) {
+  for (const version of [1, 2, 3, 4, 5]) {
     assert.throws(() => inspectProjectCorrections({
       format: "commburn-project", version, units: "inch", document: {}
     }), { code: "project.unsupportedFormat" });

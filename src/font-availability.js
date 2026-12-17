@@ -22,6 +22,11 @@ export function missingFontNoticeText(elements, missingIds, t) {
   return families.length ? ` ${t("ui.import.missingFonts", { fonts: families.join(", ") })}` : "";
 }
 
+// Forgets measured results so a font read or permitted after an earlier render is seen again.
+export function clearFontAvailability() {
+  cache.clear();
+}
+
 // A name is installed when it renders differently from every generic fallback. Browsers
 // do not expose installed system fonts without permission, so this measures glyph widths.
 export function isFontInstalled(name) {

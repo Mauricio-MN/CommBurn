@@ -4,6 +4,7 @@ import { TOOLS } from "./toolbar.js";
 import { isFontInstalled } from "../font-availability.js";
 import { renderSvg } from "../core/document.js";
 import { showNumberFieldError } from "./field-validation.js";
+import { applyStageOutline, fitTextStageOutlines, stageTextOutline } from "./stage-outlines.js";
 
 export function createPreview(ctx) {
   function showNotice(message) {
@@ -92,6 +93,11 @@ export function createPreview(ctx) {
 
       const svgDocument = new DOMParser().parseFromString(renderSvg({ ...ctx.currentDocument, origin: ctx.STAGE_ORIGIN }), "image/svg+xml");
       if (svgDocument.querySelector("parsererror")) throw new Error("Não foi possível desenhar este documento.");
+      const elementsById = new Map(ctx.currentDocument.elements.map((element) => [element.id, element]));
+      for (const text of Array.from(svgDocument.querySelectorAll("text"))) {
+        const outline = stageTextOutline(text, elementsById.get(text.getAttribute("id")));
+        if (outline) text.replaceWith(outline);
+      }
       ctx.missingFontElementIds = new Set(
         ctx.currentDocument.elements
           .filter((element) => element.type === "text" && !isFontInstalled(element.fontFamily))
@@ -103,6 +109,7 @@ export function createPreview(ctx) {
         const imported = document.importNode(node, true);
         imported.dataset.id = nodeId;
         imported.dataset.layerId = node.closest("[data-layer-id]")?.getAttribute("data-layer-id") ?? "";
+        applyStageOutline(imported);
         const layer = ctx.currentDocument.layers.find((candidate) => candidate.id === imported.dataset.layerId);
         if (layer?.locked) imported.dataset.locked = "true";
         if (ctx.missingFontElementIds.has(nodeId)) {
@@ -114,6 +121,8 @@ export function createPreview(ctx) {
         return imported;
       });
       ctx.objects.replaceChildren(...nodes);
+      fitTextStageOutlines(ctx.objects);
+      ctx.drawSizeHandles();
       ctx.movedNodesNeedTransformRefresh = false;
       void ctx.rasterPreview.showSelection(ctx.selectedIds);
       ctx.renderJobMarkers(ctx.currentDocument);

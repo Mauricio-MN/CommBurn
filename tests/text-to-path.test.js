@@ -1,7 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTextOutlinePathData } from "../src/core/text-to-path.js";
+import { createTextOutlinePathData, hasOutlineFont } from "../src/core/text-to-path.js";
 import { SVGPathData } from "../node_modules/svg-pathdata/dist/SVGPathData.js";
+
+test("only bundled families can become laser outlines", () => {
+  assert.equal(hasOutlineFont("sans-serif"), true);
+  assert.equal(hasOutlineFont('"CommBurn Mono"'), true);
+  assert.equal(hasOutlineFont("Courier New"), false);
+  assert.equal(hasOutlineFont("Arial, sans-serif"), false);
+});
 
 test("OpenType text conversion creates filled vector outlines for each editor font family", () => {
   for (const fontFamily of ["sans-serif", "serif", "monospace"]) {
@@ -17,6 +24,18 @@ test("OpenType text conversion creates filled vector outlines for each editor fo
     assert.ok(outline.commands.some(({ type }) => type === SVGPathData.QUAD_TO || type === SVGPathData.CURVE_TO));
     assert.ok(outline.commands.some(({ type }) => type === SVGPathData.CLOSE_PATH));
   }
+});
+
+test("horizontal text stretch scales the outline about its anchor and keeps its height", () => {
+  const base = { xMm: 10, yMm: 20, text: "AB", fontFamily: "sans-serif", fontSizeMm: 10 };
+  const plain = new SVGPathData(createTextOutlinePathData(base)).getBounds();
+  const stretched = new SVGPathData(createTextOutlinePathData({ ...base, stretchX: 2 })).getBounds();
+
+  assert.equal(createTextOutlinePathData({ ...base, stretchX: 1 }), createTextOutlinePathData(base));
+  assert.ok(Math.abs((stretched.maxX - base.xMm) - 2 * (plain.maxX - base.xMm)) < 1e-4);
+  assert.ok(Math.abs((base.xMm - stretched.minX) - 2 * (base.xMm - plain.minX)) < 1e-4);
+  assert.ok(Math.abs(stretched.maxY - plain.maxY) < 1e-4);
+  assert.ok(Math.abs(stretched.minY - plain.minY) < 1e-4);
 });
 
 test("OpenType text conversion supports Portuguese accents, spaces, and line breaks", () => {

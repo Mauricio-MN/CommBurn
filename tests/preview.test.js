@@ -20,6 +20,7 @@ function makeElement(id = "") {
     setAttribute(name, value) { this.attributes ??= new Map(); this.attributes.set(name, value); },
     replaceChildren(...children) { this.children = children; },
     querySelector: () => null,
+    querySelectorAll: () => [],
     append() {},
     prepend() {}
   };
@@ -46,7 +47,7 @@ function setup() {
       return { querySelector: () => null, querySelectorAll: () => [] };
     }
   };
-  const calls = { resizeBoard: [], renderJobMarkers: 0, renderLayers: 0, updateMachineControls: 0 };
+  const calls = { resizeBoard: [], renderJobMarkers: 0, renderLayers: 0, updateMachineControls: 0, drawSizeHandles: 0 };
   const state = {
     currentDocument: createDocument({ widthMm: 180, heightMm: 120 }),
     selectedId: null,
@@ -81,7 +82,7 @@ function setup() {
     renderLayers: () => { calls.renderLayers += 1; },
     updateMachineControls: () => { calls.updateMachineControls += 1; },
     renderJobMarkers: () => { calls.renderJobMarkers += 1; },
-    drawSizeHandles() {},
+    drawSizeHandles: () => { calls.drawSizeHandles += 1; },
     formatError: (error) => `formatted:${error.message}`,
     FieldValidationError: class FieldValidationError extends RangeError {},
     SVG_NS: "http://www.w3.org/2000/svg",
@@ -131,6 +132,8 @@ test("renderPreview sizes the artboard, clears stale font state and refreshes ma
     assert.equal(state.missingFontElementIds.size, 0);
     assert.equal(state.movedNodesNeedTransformRefresh, false);
     assert.equal(calls.renderJobMarkers, 1);
+    // Size handles follow the re-rendered glyph box, e.g. after a font change.
+    assert.equal(calls.drawSizeHandles, 1);
     assert.equal(clipRect.attributes.get("width"), "180");
   } finally { teardown(); }
 });

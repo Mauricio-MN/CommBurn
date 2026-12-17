@@ -15,15 +15,26 @@ export function isCornerHandle(handle) {
   return handle.length === 2;
 }
 
+// Position 0 keeps the far side, 1 keeps the near side; 0.5 is the midline, which a proportional resize grows about.
+function placeAxis(first, last, position, size, centred) {
+  if (position === 0) return { first: last - size, last };
+  if (position === 1) return { first, last: first + size };
+  if (!centred) return { first, last };
+  const middle = (first + last) / 2;
+  return { first: middle - size / 2, last: middle + size / 2 };
+}
+
 // Bounds are { left, top, right, bottom } in mm. The side opposite the dragged handle stays fixed.
-// Edge handles stretch one axis. Corner handles stretch both axes, or keep the proportions when
-// `proportional` is set. Sizes never fall below 0.1 mm (the box does not flip), and an axis that
-// starts with zero size is left alone. Returns the new bounds and the scale factor of each axis.
+// Edge handles stretch one axis. Corner handles stretch both axes. With `proportional` set, the
+// box keeps its proportions: corners follow the larger change, and edges scale both axes about the
+// midline of the axis they do not drag. Sizes never fall below 0.1 mm (the box does not flip), and
+// an axis that starts with zero size is left alone. Returns the new bounds and each axis scale.
 export function resizeBounds(start, handle, point, { proportional = false } = {}) {
   const spec = SIZE_HANDLES[handle];
   if (!spec) throw new RangeError(`Alça de tamanho desconhecida: ${handle}`);
   const width = start.right - start.left;
   const height = start.bottom - start.top;
+  const keepsRatio = proportional && width > 0 && height > 0;
   let newWidth = width;
   let newHeight = height;
   if (spec.x !== 0.5 && width > 0) {
@@ -32,36 +43,35 @@ export function resizeBounds(start, handle, point, { proportional = false } = {}
   if (spec.y !== 0.5 && height > 0) {
     newHeight = Math.max(MIN_SIZE_MM, spec.y === 1 ? point.y - start.top : start.bottom - point.y);
   }
-  if (proportional && isCornerHandle(handle) && width > 0 && height > 0) {
-    const scale = Math.max(newWidth / width, newHeight / height, MIN_SIZE_MM / width, MIN_SIZE_MM / height);
+  if (keepsRatio) {
+    const ratios = [MIN_SIZE_MM / width, MIN_SIZE_MM / height];
+    if (isCornerHandle(handle)) ratios.push(newWidth / width, newHeight / height);
+    else if (spec.x === 0.5) ratios.push(newHeight / height);
+    else ratios.push(newWidth / width);
+    const scale = Math.max(...ratios);
     newWidth = width * scale;
     newHeight = height * scale;
   }
-  const bounds = {
-    left: spec.x === 0 ? start.right - newWidth : start.left,
-    right: spec.x === 1 ? start.left + newWidth : start.right,
-    top: spec.y === 0 ? start.bottom - newHeight : start.top,
-    bottom: spec.y === 1 ? start.top + newHeight : start.bottom
-  };
+  const horizontal = placeAxis(start.left, start.right, spec.x, newWidth, keepsRatio);
+  const vertical = placeAxis(start.top, start.bottom, spec.y, newHeight, keepsRatio);
+  const bounds = { left: horizontal.first, right: horizontal.last, top: vertical.first, bottom: vertical.last };
   return {
     bounds,
     sx: width > 0 ? (bounds.right - bounds.left) / width : 1,
     sy: height > 0 ? (bounds.bottom - bounds.top) / height : 1
   };
 }
-
-// Patch that moves one element along with the selection box. Text only has a font size, so it
-// scales uniformly: by the changed axis for an edge handle, by the average for a corner.
-// Raster images are stretched to the new box (preserveAspectRatio "none").
+// Patch that moves one element along with the selection box. Text keeps its anchor offset from the
+// box corner, scaled per axis: the vertical scale sets the font size (height and line spacing), and
+// the horizontal scale changes the glyph stretch, so a side handle stretches text without resizing it
+// vertically. Raster images are stretched to the new box (preserveAspectRatio "none").
 export function scaleElementPatch(element, start, bounds, sx, sy) {
   if (element.type === "text") {
-    const textScale = sx === 1 ? sy : sy === 1 ? sx : (sx + sy) / 2;
-    const fontSizeMm = element.fontSizeMm * textScale;
-    const top = element.yMm - element.fontSizeMm;
     return {
       xMm: bounds.left + (element.xMm - start.left) * sx,
-      yMm: bounds.top + (top - start.top) * sy + fontSizeMm,
-      fontSizeMm
+      yMm: bounds.top + (element.yMm - start.top) * sy,
+      fontSizeMm: element.fontSizeMm * sy,
+      stretchX: (element.stretchX ?? 1) * sx / sy
     };
   }
   const patch = {

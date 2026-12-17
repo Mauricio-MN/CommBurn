@@ -14,7 +14,7 @@ function makeElement(id = "") {
   };
 }
 
-function setup() {
+function setup({ dirty = false, elementCount = 0 } = {}) {
   const elements = new Map();
   const byId = (id) => {
     if (!elements.has(id)) elements.set(id, makeElement(id));
@@ -33,7 +33,7 @@ function setup() {
     observe() {}
   };
   globalThis.localStorage = { setItem() {} };
-  const calls = { applyInterfaceLocale: 0, exportSvg: 0, finishPresentation: 0, addDocumentTab: 0 };
+  const calls = { applyInterfaceLocale: 0, exportSvg: 0, finishPresentation: 0, addDocumentTab: 0, imported: [] };
   const state = {
     projectNameIsUserValue: false,
     presentationInternalClose: false,
@@ -48,9 +48,12 @@ function setup() {
     rasterPreview: { updateSelectionScale() {} },
     resizeBoard() {},
     applyInterfaceLocale: () => { calls.applyInterfaceLocale += 1; },
-    addDocumentTab: () => { calls.addDocumentTab += 1; },
+    addDocumentTab: () => { calls.addDocumentTab += 1; ctx.documentTabs.push({ id: `tab-${calls.addDocumentTab}` }); },
+    documentTabs: [{ id: "tab-0" }],
+    history: { isDirty: () => dirty },
+    currentDocument: { elements: Array.from({ length: elementCount }, () => ({})) },
     importSvgFile: async () => {},
-    importProjectFile: async () => {},
+    importProjectFile: async (file, options) => { calls.imported.push({ name: file.name, text: await file.text(), options }); },
     openImageEditor: async () => {},
     exportSvg: () => { calls.exportSvg += 1; },
     saveProject: async () => {},
@@ -78,6 +81,7 @@ function teardown() {
   delete globalThis.document;
   delete globalThis.ResizeObserver;
   delete globalThis.localStorage;
+  delete globalThis.commburnDesktop;
 }
 
 test("wiring applies the interface locale once at startup", () => {
@@ -102,6 +106,32 @@ test("presentation exit button finishes the presentation", () => {
   try {
     byId("presentation-exit").click();
     assert.equal(calls.finishPresentation, 1);
+  } finally { teardown(); }
+});
+
+test("project files opened by the desktop app replace an empty document", async () => {
+  globalThis.commburnDesktop = {
+    takeOpenedProjectFiles: async () => [{ name: "peca.cbj", filePath: "/obra/peca.cbj", size: 2, contents: "{}" }],
+    onOpenedProjectFiles() {}
+  };
+  const { calls } = setup();
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls.addDocumentTab, 0);
+    assert.deepEqual(calls.imported, [{ name: "peca.cbj", text: "{}", options: { filePath: "/obra/peca.cbj" } }]);
+  } finally { teardown(); }
+});
+
+test("project files opened by the desktop app go to a new tab when work is unsaved", async () => {
+  globalThis.commburnDesktop = {
+    takeOpenedProjectFiles: async () => [{ name: "peca.cbj", filePath: "/obra/peca.cbj", size: 2, contents: "{}" }],
+    onOpenedProjectFiles() {}
+  };
+  const { calls } = setup({ dirty: true, elementCount: 1 });
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls.addDocumentTab, 1);
+    assert.equal(calls.imported.length, 1);
   } finally { teardown(); }
 });
 

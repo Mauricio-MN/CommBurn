@@ -5,6 +5,7 @@ import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SerialPort } from "serialport";
 import { renderGrblJob } from "./src/core/document.js";
+import { registerSystemOutlineFontPayload } from "./src/core/text-to-path.js";
 import { GrblConnection, verifyDynamicLaserMode } from "./src/machine/grbl.js";
 import { MotionPlanner, createMotionBlock, createMotionLimits, distanceAlongBlock, speedAlongBlock, interpretGcodeLine, simulatedMachineSettings } from "./src/machine/motion-model.js";
 
@@ -543,6 +544,7 @@ async function handleApi(request, response, url) {
       if (!connection.isSimulation && input.safetyConfirmed !== true) {
         throw new Error("Confirm the laser safety checklist before sending a job");
       }
+      registerSystemOutlineFontPayload(input.systemFonts ?? []);
       const gcode = renderGrblJob(input.document, input.settings);
       activeJob = true;
       const jobConnection = connection;

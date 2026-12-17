@@ -5,7 +5,7 @@ import { TOOLS, connectToolbar } from "./toolbar.js";
 import { ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, clampZoom, scrollDeltaToKeepAnchor, zoomByFactor, zoomPercent } from "./zoom.js";
 import { attachStagePan } from "./stage-pan.js";
 import { installShortcuts } from "./shortcuts.js";
-import { pathAspectRatio, restoreProportionPatch } from "../core/aspect.js";
+import { pathAspectRatio, restoreProportionPatch, restoreTextProportionPatch } from "../core/aspect.js";
 import { unlockedElementIds } from "../core/document.js";
 
 export function createEditorWiring(ctx) {
@@ -27,6 +27,7 @@ export function createEditorWiring(ctx) {
     getDocument: () => ctx.currentDocument,
     getTool: () => ctx.activeTool,
     getSelectedIds: () => [...ctx.selectedIds],
+    getLockRatio: () => ctx.byId("object-lock-ratio").checked,
     prepareElementTransform: () => {
       if (ctx.movedNodesNeedTransformRefresh) ctx.renderPreview();
     },
@@ -89,6 +90,10 @@ export function createEditorWiring(ctx) {
   async function restoreSelectedProportion() {
     const element = ctx.currentDocument.elements.find((item) => item.id === ctx.selectedId);
     if (!element) return;
+    if (element.type === "text") {
+      ctx.updateSelected(restoreTextProportionPatch());
+      return;
+    }
     let ratio = null;
     if (element.type === "path") ratio = pathAspectRatio(element.pathData);
     else if (element.type === "image") ratio = await ctx.loadNaturalRatio(element.imageDataUri);

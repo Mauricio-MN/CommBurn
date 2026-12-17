@@ -135,3 +135,14 @@ test("font choices list built-ins before cached system families without duplicat
     assert.ok(families.includes("Fira Code"));
   } finally { teardown(); }
 });
+
+test("font choices list the common system families labelled as not outline-capable", () => {
+  const { controls } = setup(new Map());
+  try {
+    const choices = controls.getFontChoices();
+    assert.deepEqual(choices.slice(0, 3).map(({ family }) => family), ["sans-serif", "serif", "monospace"]);
+    const courier = choices.find(({ family }) => family === "Courier New");
+    assert.ok(courier);
+    assert.equal(courier.label, "ui.creation.systemFontChoice");
+  } finally { teardown(); }
+});

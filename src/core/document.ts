@@ -34,7 +34,10 @@ export type PathColorMode = "image" | "layer" | "none";
 export type TextElement = ElementBase & ElementTransform & {
   type: "text";
   text: string;
+  // Glyph height (em size) in millimetres; line spacing follows it.
   fontSizeMm: number;
+  // Horizontal glyph width relative to fontSizeMm; 1 keeps the font's proportions.
+  stretchX: number;
   fontFamily: string;
   fontWeight: FontWeight;
   fontStyle: FontStyle;
@@ -327,6 +330,7 @@ function normalizeElement(rawElement: unknown, index: number, defaultLayerId: st
     return {
       id, type: "text", xMm, yMm, text: element.text as string,
       fontSizeMm: positiveNumber(element.fontSizeMm, `Element ${id} fontSizeMm`),
+      stretchX: positiveNumber(element.stretchX ?? 1, `Element ${id} stretchX`),
       fontFamily: String(element.fontFamily ?? "sans-serif"),
       fontWeight: fontChoice(element.fontWeight, ["normal", "bold"], `Element ${id} fontWeight`),
       fontStyle: fontChoice(element.fontStyle, ["normal", "italic"], `Element ${id} fontStyle`),
@@ -530,10 +534,12 @@ function unmapMachinePoint(document: DocumentModel, xMm: number, yMm: number): P
   return machineToStage(machineFrame(document), xMm, yMm);
 }
 
-function transformAttribute(element: ElementTransform, centerX: number, centerY: number): string {
+// Text stretch is applied in the unrotated frame, before rotation and skew, matching the outline conversion.
+function transformAttribute(element: ElementTransform, centerX: number, centerY: number, stretchX = 1): string {
   const { rotationDeg, skewXDeg, skewYDeg } = element;
-  if (rotationDeg === 0 && skewXDeg === 0 && skewYDeg === 0) return "";
-  return ` transform="translate(${centerX} ${centerY}) rotate(${rotationDeg}) skewX(${skewXDeg}) skewY(${skewYDeg}) translate(${-centerX} ${-centerY})"`;
+  if (rotationDeg === 0 && skewXDeg === 0 && skewYDeg === 0 && stretchX === 1) return "";
+  const stretch = stretchX === 1 ? "" : ` scale(${stretchX} 1)`;
+  return ` transform="translate(${centerX} ${centerY}) rotate(${rotationDeg}) skewX(${skewXDeg}) skewY(${skewYDeg})${stretch} translate(${-centerX} ${-centerY})"`;
 }
 
 // One visual language for every vector object, driven only by the layer operation:
@@ -558,7 +564,7 @@ export function renderSvg(input: DocumentInput): string {
     const point = mapDocumentPoint(document, element.xMm, element.yMm);
     const fill = layer.operation === "fill" ? layer.color : "none";
     if (element.type === "text") {
-      const transform = transformAttribute(element, point.xMm, point.yMm);
+      const transform = transformAttribute(element, point.xMm, point.yMm, element.stretchX);
       const lines = element.text.normalize("NFC").replace(/\r\n?/g, "\n").replaceAll("\t", "    ").split("\n");
       const lineHeight = element.fontSizeMm * 1.2;
       const spans = lines.map((line, index) => `<tspan x="${point.xMm}" y="${point.yMm + index * lineHeight}">${escapeXml(line)}</tspan>`).join("");

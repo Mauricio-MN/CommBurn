@@ -183,8 +183,8 @@ export function createInspectorFields(ctx) {
   ctx.byId("add-shape").addEventListener("click", () => {
     try { ctx.addShape(); } catch (error) { ctx.showNotice(error); }
   });
-  ctx.removeButton.addEventListener("click", ctx.removeSelectedObject);
-  ctx.byId("duplicate-selection").addEventListener("click", ctx.duplicateSelectedObject);
+  ctx.removeButton.addEventListener("click", () => ctx.removeSelectedObject());
+  ctx.byId("duplicate-selection").addEventListener("click", () => ctx.duplicateSelectedObject());
 
   function revealInspector() {
     const inspector = ctx.byId("object-inspector");

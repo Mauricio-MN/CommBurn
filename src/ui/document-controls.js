@@ -3,6 +3,8 @@
 import { STAGE_BACKGROUND_DEFAULT, STAGE_BACKGROUND_MODE_DEFAULT, STAGE_BACKGROUND_MODE_STORAGE_KEY, STAGE_BACKGROUND_STORAGE_KEY, applyStageBackground, applyStageBackgroundMode, normalizeStageBackground, normalizeStageBackgroundMode } from "./stage-background.js";
 import { cacheSystemFontFamilies, createFontPicker, listSystemFontFamilies, readCachedSystemFontFamilies } from "./font-options.js";
 
+const COMMON_SYSTEM_FAMILIES = ["Arial", "Helvetica", "Times New Roman", "Georgia", "Verdana", "Courier New", "Segoe UI", "Roboto"];
+
 export function createDocumentControls(ctx) {
   const widthInput = ctx.byId("width");
   const heightInput = ctx.byId("height");
@@ -76,18 +78,24 @@ export function createDocumentControls(ctx) {
   try { systemFontFamilies = readCachedSystemFontFamilies(localStorage); } catch {}
   const fontPickers = [];
 
+  // Named system families are listed for convenience; only sans-serif, serif and monospace become G-code outlines.
   function getFontChoices() {
     const builtIn = [
       { family: "sans-serif", label: ctx.i18n.t("ui.creation.sansSerif") },
       { family: "serif", label: ctx.i18n.t("ui.creation.serif") },
-      { family: "monospace", label: ctx.i18n.t("ui.creation.monospace") },
-      ...["Arial", "Helvetica", "Times New Roman", "Georgia", "Verdana", "Courier New", "Segoe UI", "Roboto"]
-        .map((family) => ({ family }))
+      { family: "monospace", label: ctx.i18n.t("ui.creation.monospace") }
     ];
     const known = new Set(builtIn.map(({ family }) => family.toLowerCase()));
-    return [...builtIn, ...systemFontFamilies
-      .filter((family) => !known.has(family.toLowerCase()))
-      .map((family) => ({ family }))];
+    const systemChoice = (family) => ({ family, label: ctx.i18n.t("ui.creation.systemFontChoice", { family }) });
+    const listed = [...COMMON_SYSTEM_FAMILIES, ...systemFontFamilies]
+      .filter((family) => {
+        const key = family.toLowerCase();
+        if (known.has(key)) return false;
+        known.add(key);
+        return true;
+      })
+      .map(systemChoice);
+    return [...builtIn, ...listed];
   }
 
   for (const input of [fontFamilyInput, ctx.byId("object-font")]) {

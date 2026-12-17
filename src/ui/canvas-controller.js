@@ -1,4 +1,5 @@
 import { resizeBounds, scaleElementPatch } from "./size-handles.js";
+import { getTextBox } from "./text-box.js";
 
 function toCanvasPoint(svg, event) {
   const screenPoint = svg.createSVGPoint();
@@ -15,13 +16,16 @@ function getCenter(element) {
 export function getSelectionBounds(elements) {
   const bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
   for (const element of elements) {
-    const widthMm = element.widthMm ?? element.fontSizeMm;
-    const heightMm = element.heightMm ?? element.fontSizeMm;
-    const top = element.yMm - (element.type === "text" ? element.fontSizeMm : 0);
-    bounds.left = Math.min(bounds.left, element.xMm);
-    bounds.top = Math.min(bounds.top, top);
-    bounds.right = Math.max(bounds.right, element.xMm + widthMm);
-    bounds.bottom = Math.max(bounds.bottom, top + heightMm);
+    const box = element.type === "text" ? getTextBox(element) : {
+      left: element.xMm,
+      top: element.yMm,
+      right: element.xMm + (element.widthMm ?? element.fontSizeMm),
+      bottom: element.yMm + (element.heightMm ?? element.fontSizeMm)
+    };
+    bounds.left = Math.min(bounds.left, box.left);
+    bounds.top = Math.min(bounds.top, box.top);
+    bounds.right = Math.max(bounds.right, box.right);
+    bounds.bottom = Math.max(bounds.bottom, box.bottom);
   }
   return bounds;
 }
@@ -82,23 +86,14 @@ function transformPoint(point, matrix) {
 
 function resizePreviewMatrix(element, startBounds, bounds, sx, sy) {
   const patch = scaleElementPatch(element, startBounds, bounds, sx, sy);
-  const localResize = element.type === "text"
-    ? {
-        a: patch.fontSizeMm / element.fontSizeMm,
-        b: 0,
-        c: 0,
-        d: patch.fontSizeMm / element.fontSizeMm,
-        e: patch.xMm - patch.fontSizeMm / element.fontSizeMm * element.xMm,
-        f: patch.yMm - patch.fontSizeMm / element.fontSizeMm * element.yMm
-      }
-    : {
-        a: sx,
-        b: 0,
-        c: 0,
-        d: sy,
-        e: bounds.left - sx * startBounds.left,
-        f: bounds.top - sy * startBounds.top
-      };
+  const localResize = {
+    a: sx,
+    b: 0,
+    c: 0,
+    d: sy,
+    e: bounds.left - sx * startBounds.left,
+    f: bounds.top - sy * startBounds.top
+  };
   return multiplyMatrices(
     multiplyMatrices(objectTransform({ ...element, ...patch }), localResize),
     inverseMatrix(objectTransform(element))
@@ -172,8 +167,7 @@ export class CanvasController {
       pointerId: event.pointerId,
       tool,
       handle,
-      selected,
-      startBounds: getSelectionBounds(selected)
+      selected,      lockRatio: this.callbacks.getLockRatio?.() ?? true,      startBounds: getSelectionBounds(selected)
     };
     this.svg.setPointerCapture(event.pointerId);
     event.preventDefault();
@@ -330,10 +324,11 @@ export class CanvasController {
   applyPointerMove(action, event) {
     const point = toCanvasPoint(this.svg, event);
     if (action.type === "resize") {
-      // Corners keep the proportions unless Shift is held; edges always stretch one axis.
+      // The keep-proportions option applies to every handle; Shift inverts it for the current drag.
       const element = action.selected.length === 1 ? action.selected[0] : null;
       const localPoint = element ? transformPoint(point, inverseMatrix(objectTransform(element))) : point;
-      const { bounds, sx, sy } = resizeBounds(action.startBounds, action.handle, localPoint, { proportional: !event.shiftKey });
+      const proportional = action.lockRatio !== Boolean(event.shiftKey);
+      const { bounds, sx, sy } = resizeBounds(action.startBounds, action.handle, localPoint, { proportional });
       action.resize = { bounds, sx, sy };
       const matrix = element
         ? resizePreviewMatrix(element, action.startBounds, bounds, sx, sy)

@@ -224,6 +224,57 @@ test("the transform tool resizes from a corner handle while preserving proportio
   }
 });
 
+function dragSizeHandle({ handle, lockRatio, shiftKey = false, to }) {
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  try {
+    const element = { id: "box", type: "rect", xMm: 10, yMm: 20, widthMm: 5, heightMm: 5, layerId: "layer" };
+    const updates = [];
+    const svg = {
+      querySelector: () => ({}), addEventListener() {}, setPointerCapture() {},
+      createSVGPoint: () => ({ matrixTransform() { return { x: this.x, y: this.y }; } }),
+      getScreenCTM: () => ({ inverse: () => ({}) })
+    };
+    const controller = new CanvasController(svg, {
+      getTool: () => "transform",
+      getDocument: () => ({ elements: [element], layers: [{ id: "layer", locked: false }] }),
+      getSelectedIds: () => ["box"],
+      getLockRatio: () => lockRatio,
+      previewMatrix() {},
+      clearMovePreview() {},
+      updateMany: (changes) => updates.push(changes),
+      commit() {}
+    });
+    const event = (clientX, clientY) => ({
+      button: 0, pointerId: 1, clientX, clientY, shiftKey,
+      target: { closest: (selector) => selector === "[data-size-handle]" ? { dataset: { sizeHandle: handle } } : null },
+      preventDefault() {}
+    });
+    controller.onPointerDown(event(0, 0));
+    controller.onPointerMove(event(to.x, to.y));
+    controller.onPointerUp(event(to.x, to.y));
+    return updates[0][0].patch;
+  } finally {
+    delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
+  }
+}
+
+test("the keep-proportions option applies to side handles too", () => {
+  assert.deepEqual(dragSizeHandle({ handle: "e", lockRatio: true, to: { x: 25, y: 22 } }),
+    { xMm: 10, yMm: 15, widthMm: 15, heightMm: 15 });
+  assert.deepEqual(dragSizeHandle({ handle: "e", lockRatio: false, to: { x: 25, y: 22 } }),
+    { xMm: 10, yMm: 20, widthMm: 15, heightMm: 5 });
+});
+
+test("Shift inverts the keep-proportions option for a single drag", () => {
+  const to = { x: 20, y: 27.5 };
+  assert.deepEqual(dragSizeHandle({ handle: "se", lockRatio: false, to }), { xMm: 10, yMm: 20, widthMm: 10, heightMm: 7.5 });
+  assert.deepEqual(dragSizeHandle({ handle: "se", lockRatio: false, shiftKey: true, to }), { xMm: 10, yMm: 20, widthMm: 10, heightMm: 10 });
+  assert.deepEqual(dragSizeHandle({ handle: "se", lockRatio: true, to }), { xMm: 10, yMm: 20, widthMm: 10, heightMm: 10 });
+  assert.deepEqual(dragSizeHandle({ handle: "se", lockRatio: true, shiftKey: true, to }), { xMm: 10, yMm: 20, widthMm: 10, heightMm: 7.5 });
+});
+
 test("the transform rotation handle applies rotation around the selected object center", () => {
   globalThis.requestAnimationFrame = () => 1;
   globalThis.cancelAnimationFrame = () => {};

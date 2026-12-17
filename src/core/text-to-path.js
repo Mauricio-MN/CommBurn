@@ -1,7 +1,7 @@
 import { CommBurnRangeError } from "./i18n.js";
 import * as opentype from "../../node_modules/opentype.js/dist/opentype.mjs";
-// Only these bundled OpenType families produce laser outlines. Other font names (system fonts) are
-// stored and drawn by name, but cannot be converted into G-code geometry.
+// Only these bundled OpenType families are built in. Other names become outlines only after their
+// font file is registered with registerSystemOutlineFont.
 const FAMILY_FILE_BASE = Object.freeze({
     "sans-serif": "DejaVuSans",
     serif: "DejaVuSerif",
@@ -36,19 +36,64 @@ const loadedFiles = new Map(await Promise.all(OUTLINE_FILES.map(async (file) => 
     }
     return [file, opentype.parse(bytes)];
 })));
-function resolveOutlineFont(fontFamily = "sans-serif", fontWeight = "normal", fontStyle = "normal") {
-    // A single bundled name only: a font list such as "Arial, sans-serif" would silently
+// Font files the caller read itself (Local Font Access in the browser, or a job payload on the server).
+const systemFonts = new Map();
+export function outlineFamilyName(fontFamily) {
+    // A single name only: a font list such as "Arial, sans-serif" would silently
     // outline with a different face than the one shown on screen.
-    const name = String(fontFamily).trim().replace(/^(["'])(.*)\1$/, "$2");
-    if (!Object.hasOwn(FAMILY_FILE_BASE, name))
-        return null;
+    return String(fontFamily).trim().replace(/^(["'])(.*)\1$/, "$2");
+}
+function systemFontKey(fontFamily, fontWeight, fontStyle) {
+    return `${outlineFamilyName(fontFamily)}|${fontWeight}|${fontStyle}`;
+}
+export function hasOutlineFont(fontFamily) {
+    return Object.hasOwn(FAMILY_FILE_BASE, outlineFamilyName(fontFamily));
+}
+export function hasSystemOutlineFont(fontFamily, fontWeight = "normal", fontStyle = "normal") {
+    return systemFonts.has(systemFontKey(fontFamily, fontWeight, fontStyle));
+}
+// Bundled names are never replaced by a registered file.
+export function registerSystemOutlineFont(fontFamily, fontWeight, fontStyle, bytes) {
+    if (hasOutlineFont(fontFamily))
+        return;
+    let font;
+    try {
+        font = opentype.parse(bytes);
+    }
+    catch {
+        throw new CommBurnRangeError("grbl.unreadableTextFont", { fontFamily });
+    }
+    systemFonts.set(systemFontKey(fontFamily, fontWeight, fontStyle), font);
+}
+export function registerSystemOutlineFontPayload(entries) {
+    if (!Array.isArray(entries))
+        throw new TypeError("System font payload must be an array");
+    for (const { fontFamily, fontWeight, fontStyle, dataBase64 } of entries) {
+        let bytes;
+        try {
+            const binary = atob(dataBase64);
+            const view = new Uint8Array(binary.length);
+            for (let index = 0; index < binary.length; index += 1)
+                view[index] = binary.charCodeAt(index);
+            bytes = view.buffer;
+        }
+        catch {
+            throw new CommBurnRangeError("grbl.unreadableTextFont", { fontFamily });
+        }
+        registerSystemOutlineFont(fontFamily, fontWeight, fontStyle, bytes);
+    }
+}
+function resolveOutlineFont(fontFamily = "sans-serif", fontWeight = "normal", fontStyle = "normal") {
+    if (!hasOutlineFont(fontFamily))
+        return systemFonts.get(systemFontKey(fontFamily, fontWeight, fontStyle)) ?? null;
+    const name = outlineFamilyName(fontFamily);
     const suffix = STYLE_FILE_SUFFIX[`${fontWeight}|${fontStyle}`];
     return suffix === undefined ? null : loadedFiles.get(`${FAMILY_FILE_BASE[name]}${suffix}.woff`);
 }
 function unsupportedGlyph(character) {
     return new CommBurnRangeError("grbl.unsupportedTextGlyph", { character }, { message: `GRBL text contains an unsupported character: ${character}` });
 }
-export function createTextOutlinePathData(element) {
+export function createTextOutlinePath(element) {
     const font = resolveOutlineFont(element.fontFamily ?? "sans-serif", element.fontWeight ?? "normal", element.fontStyle ?? "normal");
     if (!font)
         throw new CommBurnRangeError("grbl.unsupportedTextFont", { fontFamily: element.fontFamily });
@@ -98,5 +143,28 @@ export function createTextOutlinePathData(element) {
             previousGlyph = glyph;
         }
     }
+    const stretchX = element.stretchX ?? 1;
+    if (stretchX !== 1) {
+        // Stretching the finished outline keeps glyphs, advances, and kerning in the same proportions.
+        for (const command of path.commands) {
+            for (const key of ["x", "x1", "x2"]) {
+                const value = command[key];
+                if (typeof value === "number")
+                    command[key] = element.xMm + (value - element.xMm) * stretchX;
+            }
+        }
+    }
+    return path;
+}
+export function createTextOutlinePathData(element) {
+    const path = createTextOutlinePath(element);
     return path.commands.length ? path.toPathData(6) : "";
+}
+// Extent of the glyph outlines in millimetres: the geometry the laser cuts and the stage draws.
+export function getTextOutlineBounds(element) {
+    const path = createTextOutlinePath(element);
+    if (!path.commands.length)
+        return null;
+    const box = path.getBoundingBox();
+    return { left: box.x1, top: box.y1, right: box.x2, bottom: box.y2 };
 }

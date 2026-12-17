@@ -1,7 +1,7 @@
 import { CommBurnTypeError } from "./i18n.js";
 
 export const PROJECT_FORMAT = "commburn-project";
-export const CURRENT_PROJECT_VERSION = 4;
+export const CURRENT_PROJECT_VERSION = 5;
 
 // The persisted project envelope as read from JSON: fields are only trusted
 // after convertProjectEnvelope validates them, and unknown fields ride along
@@ -33,7 +33,9 @@ export const PROJECT_VERSION_TOLERANCES: Readonly<Record<number, string>> = Obje
   // v2 text has no fontWeight/fontStyle; it reads as normal weight/style.
   2: "project.correction.textStyleNormal",
   // v3 predates pattern fill algorithms; existing algorithms keep meaning.
-  3: "project.correction.patternFillAlgorithms"
+  3: "project.correction.patternFillAlgorithms",
+  // v4 text has no horizontal stretch; it reads as 1, the font's own proportions.
+  4: "project.correction.textStretch"
 });
 
 const CONVERSIONS = new Map<number, ProjectConversion>([
@@ -50,6 +52,11 @@ const CONVERSIONS = new Map<number, ProjectConversion>([
   [3, (project) => ({
     ...project,
     version: 4
+  })],
+  // Text gained an independent horizontal stretch; older text omits it and keeps its proportions.
+  [4, (project) => ({
+    ...project,
+    version: 5
   })]
 ]);
 

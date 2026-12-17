@@ -1,7 +1,8 @@
 import { createDocument } from "./document.js";
 import { CommBurnRangeError, CommBurnTypeError } from "./i18n.js";
 import { convertProjectEnvelope, CURRENT_PROJECT_VERSION, inspectProjectCorrections, PROJECT_FORMAT } from "./project-conversions.js";
-const MAX_PROJECT_BYTES = 50 * 1024 * 1024;
+// Saved and opened projects are read as one JSON string, so the limit stays well below JS string limits.
+export const MAX_PROJECT_BYTES = 256 * 1024 * 1024;
 export function serializeProject(input) {
     const document = createDocument(input);
     const source = JSON.stringify({
@@ -11,7 +12,7 @@ export function serializeProject(input) {
         document
     }, null, 2);
     if (new TextEncoder().encode(source).byteLength > MAX_PROJECT_BYTES) {
-        throw new CommBurnRangeError("project.tooLarge", { maxBytes: MAX_PROJECT_BYTES }, { message: "The exported project exceeds the 50 MB limit" });
+        throw new CommBurnRangeError("project.tooLarge", { maxBytes: MAX_PROJECT_BYTES }, { message: `The exported project exceeds the ${MAX_PROJECT_BYTES / (1024 * 1024)} MB limit` });
     }
     return source;
 }

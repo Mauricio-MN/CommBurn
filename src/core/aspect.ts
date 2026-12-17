@@ -22,3 +22,7 @@ export function restoreProportionPatch(element: SizedElement, naturalRatio: numb
   }
   return { heightMm: element.widthMm / naturalRatio };
 }
+
+export function restoreTextProportionPatch(): { stretchX: number } {
+  return { stretchX: 1 };
+}

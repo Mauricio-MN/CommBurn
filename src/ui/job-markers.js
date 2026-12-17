@@ -2,6 +2,7 @@
 // Planning runs in a worker; this module only presents the reference it
 // receives and never changes origin or movement semantics.
 import { machineFrame } from "../core/document.js";
+import { systemOutlineFontPayload } from "./system-outline-fonts.js";
 
 export function createJobMarkers(ctx) {
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -36,11 +37,9 @@ export function createJobMarkers(ctx) {
     const box = objectsLayer.getBBox();
     if (box.width <= 0 && box.height <= 0) return null;
     const frame = machineFrame(documentModel);
+    // Unclamped: objects past the bed edge must still be enclosed by the marker, not cut at the bed.
     return {
-      bounds: {
-        minXMm: Math.max(0, box.x), minYMm: Math.max(0, box.y),
-        maxXMm: Math.min(documentModel.widthMm, box.x + box.width), maxYMm: Math.min(documentModel.heightMm, box.y + box.height)
-      },
+      bounds: { minXMm: box.x, minYMm: box.y, maxXMm: box.x + box.width, maxYMm: box.y + box.height },
       origin: frame.originMm,
       xDirection: frame.xDirection,
       yDirection: frame.yDirection,
@@ -77,6 +76,7 @@ export function createJobMarkers(ctx) {
   let jobReferenceWorkerReady = null;
   let jobReferenceRequest = 0;
   const pendingJobReferences = new Map();
+  const systemFontsInWorker = new Set();
 
   function finishPendingJobReferences(result) {
     for (const [id, done] of pendingJobReferences) {
@@ -109,15 +109,18 @@ export function createJobMarkers(ctx) {
         worker.terminate();
         jobReferenceWorker = null;
         jobReferenceWorkerReady = null;
+        systemFontsInWorker.clear();
         finishPendingJobReferences({ failed: true, reference: null });
       });
     }
     const id = ++jobReferenceRequest;
     const settings = { maxSpindleSpeed: ctx.SIMULATOR_MAX_SPINDLE_SPEED, ...ctx.readJobPlacement(), rasters };
+    const systemFonts = systemOutlineFontPayload(documentModel.elements, systemFontsInWorker);
+    for (const { fontFamily, fontWeight, fontStyle } of systemFonts) systemFontsInWorker.add(`${fontFamily}|${fontWeight}|${fontStyle}`);
     return new Promise((resolve) => {
       pendingJobReferences.set(id, resolve);
       jobReferenceWorkerReady.then(() => {
-        if (pendingJobReferences.has(id)) jobReferenceWorker.postMessage({ id, documentModel, settings });
+        if (pendingJobReferences.has(id)) jobReferenceWorker.postMessage({ id, documentModel, settings, systemFonts });
       });
     });
   }
@@ -143,7 +146,7 @@ export function createJobMarkers(ctx) {
       x: point.xMm + size * dx, y: point.yMm + size * dy, "font-size": size * 0.9, fill: color, "font-family": "sans-serif"
     }, ctx.i18n.t(key));
     const { origin, start, end, xDirection, yDirection, bounds } = reference;
-    make("rect", { x: bounds.minXMm, y: bounds.minYMm, width: Math.max(0, bounds.maxXMm - bounds.minXMm), height: Math.max(0, bounds.maxYMm - bounds.minYMm), fill: "none", stroke: "#8a5a00", "stroke-width": size * 0.05, "stroke-dasharray": `${size * 0.15} ${size * 0.5}`, opacity: 0.45 });
+    make("rect", { x: bounds.minXMm, y: bounds.minYMm, width: Math.max(0, bounds.maxXMm - bounds.minXMm), height: Math.max(0, bounds.maxYMm - bounds.minYMm), fill: "none", stroke: "#8a5a00", "stroke-width": 2, "stroke-dasharray": "6 4", "vector-effect": "non-scaling-stroke", opacity: 0.45 });
     const arrow = (dx, dy, name) => {
       make("line", { x1: origin.xMm, y1: origin.yMm, x2: origin.xMm + dx * size * 2, y2: origin.yMm + dy * size * 2, stroke: "#8a5a00", "stroke-width": size * 0.12 });
       make("text", { x: origin.xMm + dx * size * 2.3, y: origin.yMm + dy * size * 2.3 + size * 0.3, "font-size": size * 0.8, fill: "#8a5a00", "font-family": "sans-serif", "text-anchor": "middle" }, name);

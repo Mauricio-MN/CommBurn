@@ -1009,6 +1009,69 @@ test("a running job without its original plan is not replaced with the current d
   assert.equal(await page.locator("#machine-preview-dialog").isVisible(), false);
 });
 
+test("restoring text proportion keeps edited text, size and position", { timeout: 30_000 }, async (t) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.addInitScript(() => Object.defineProperty(window, "showSaveFilePicker", { value: undefined, configurable: true }));
+  page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+  await page.goto(server.url, { waitUntil: "load" });
+  const label = { id: "label", type: "text", xMm: 10, yMm: 20, text: "Antes", fontSizeMm: 8, stretchX: 3, layerId: "text" };
+  await page.locator("#svg-file-input").setInputFiles({
+    name: "text-proportion.commburn.json", mimeType: "application/json",
+    buffer: Buffer.from(serializeProject({
+      widthMm: 100, heightMm: 80, layers: [{ id: "text", name: "Text" }], elements: [label]
+    }))
+  });
+  // Stroke-only objects are selected by their outline, so click the first point of the outline path.
+  const outlinePoint = await page.locator('#objects [data-id="label"]').evaluate((element) => {
+    const local = element.getPointAtLength(0);
+    const matrix = element.getScreenCTM();
+    return { x: matrix.a * local.x + matrix.c * local.y + matrix.e, y: matrix.b * local.x + matrix.d * local.y + matrix.f };
+  });
+  await page.mouse.click(outlinePoint.x, outlinePoint.y);
+  const restore = page.locator("#restore-ratio");
+  await restore.waitFor({ state: "visible" });
+
+  await page.locator("#object-text").fill("Depois");
+  await restore.click();
+  await page.waitForFunction(() => document.querySelector("#object-text")?.value === "Depois");
+
+  const saved = await saveDocument(page);
+  const element = saved.elements.find((item) => item.id === "label");
+  assert.equal(element.text, "Depois");
+  assert.equal(element.stretchX, 1);
+  assert.equal(element.fontSizeMm, 8);
+  assert.equal(element.xMm, 10);
+  assert.equal(element.yMm, 20);
+});
+
+test("stage outlines keep a fixed screen width after stretching text and imported paths", { timeout: 30_000 }, async (t) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+  await page.goto(server.url, { waitUntil: "load" });
+  await page.locator("#svg-file-input").setInputFiles({
+    name: "outline.commburn.json", mimeType: "application/json",
+    buffer: Buffer.from(serializeProject({
+      widthMm: 100, heightMm: 80, layers: [{ id: "text", name: "Text" }],
+      elements: [
+        { id: "label", type: "text", xMm: 10, yMm: 20, text: "Caminho", fontSizeMm: 8, stretchX: 3, layerId: "text" },
+        { id: "path", type: "path", xMm: 10, yMm: 40, widthMm: 30, heightMm: 15, pathData: "M0 0 L30 0 L30 15 Z", strokeWidthMm: 0.5, strokeColorMode: "layer", fillColorMode: "none", layerId: "text" }
+      ]
+    }))
+  });
+  for (const id of ["label", "path"]) {
+    const node = page.locator(`#objects [data-id="${id}"]`);
+    await node.waitFor();
+    // Stroked text is drawn as an outline path on stage, so vector-effect keeps every stroke at 1 px.
+    assert.equal(await node.evaluate((element) => element.tagName), "path", id);
+    assert.equal(await node.getAttribute("vector-effect"), "non-scaling-stroke", id);
+    assert.equal(await node.getAttribute("stroke-width"), "1", id);
+  }
+});
+
 test("desktop transform combines move, resize and rotate", { timeout: 30_000 }, async (t) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   t.after(() => context.close());

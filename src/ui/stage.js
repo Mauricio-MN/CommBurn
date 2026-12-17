@@ -5,6 +5,7 @@ import { machineFrame, renderSvg } from "../core/document.js";
 import { renderSizeHandles } from "./size-handles.js";
 import { snapMove } from "./snap.js";
 import { workspaceIntervals } from "./grid-intervals.js";
+import { fitTextStageOutlines } from "./stage-outlines.js";
 
 export function createStage(ctx) {
   // Space kept around the drawing for rulers and stage padding.
@@ -24,6 +25,7 @@ export function createStage(ctx) {
     const frame = machineFrame(ctx.currentDocument);
     ctx.renderRuler(ctx.byId("ruler-x"), widthMm, pixelsPerMm, matrix, false, frame.originMm.xMm !== 0);
     ctx.renderRuler(ctx.byId("ruler-y"), heightMm, pixelsPerMm, matrix, true, frame.originMm.yMm !== 0);
+    fitTextStageOutlines(ctx.objects);
     drawSizeHandles();
     updateEditorGrid();
     ctx.refreshCachedJobMarkers();

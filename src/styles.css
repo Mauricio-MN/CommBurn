@@ -123,6 +123,8 @@ button, summary, select { cursor: pointer; }
 .font-picker-option:focus-visible { outline: 2px solid #3978eb; outline-offset: -2px; }
 .font-picker-name { overflow: hidden; font-size: 10px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .font-picker-preview { overflow: hidden; color: #59667b; font-size: 16px; font-weight: 400; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.font-picker input { padding-right: 28px; }
+.font-picker::after { position: absolute; top: 50%; right: 12px; width: 6px; height: 6px; margin-top: -5px; content: ""; border-right: 1.5px solid #59667b; border-bottom: 1.5px solid #59667b; transform: rotate(45deg); pointer-events: none; }
 .font-picker-empty { padding: 9px; color: #66758a; font-size: 10px; font-weight: 450; line-height: 1.5; }
 .origin-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 96px; margin: 2px 0 0; }
 .origin-dot { width: 26px; height: 26px; justify-self: center; align-self: center; padding: 0; border: 1px solid #c3ccd9; border-radius: 50%; background: #fff; cursor: pointer; }
@@ -248,12 +250,12 @@ span.origin-dot { display: block; width: 8px; height: 8px; border: 0; background
 .layer-card.is-active { background: #f6f9ff; border-color: var(--layer-color, #2869df); box-shadow: 0 2px 8px rgb(40 105 223 / 10%); }
 .layer-card.is-active .layer-select > span:nth-child(2) { color: #14213d; font-weight: 800; }
 .layer-card.is-active .layer-select > span:nth-child(2)::before { content: "● "; color: var(--layer-color, #2869df); }
+/* Chained zero-blur shadows form a solid 3 screen-pixel outline, independent of zoom and screen size. */
 @keyframes layer-glow-pulse {
-  0% { filter: drop-shadow(0 0 0 transparent); }
-  35% { filter: drop-shadow(0 0 4px #ff7a00) drop-shadow(0 0 12px #ff6a00) drop-shadow(0 0 20px #ff5500); }
-  100% { filter: drop-shadow(0 0 0 transparent); }
+  0%, 100% { filter: drop-shadow(3px 0 0 transparent) drop-shadow(-3px 0 0 transparent) drop-shadow(0 3px 0 transparent) drop-shadow(0 -3px 0 transparent) drop-shadow(0 0 0 transparent); }
+  20%, 70% { filter: drop-shadow(3px 0 0 #ff6a00) drop-shadow(-3px 0 0 #ff6a00) drop-shadow(0 3px 0 #ff6a00) drop-shadow(0 -3px 0 #ff6a00) drop-shadow(0 0 4px rgb(255 106 0 / 80%)); }
 }
-.artboard .layer-glow { animation: layer-glow-pulse .9s ease-out 1; }
+.artboard .layer-glow { animation: layer-glow-pulse 1.2s ease-in-out 1; }
 .artboard > image.layer-glow { pointer-events: none; }
 .layer-header { display: flex; min-width: 0; align-items: center; gap: 6px; }
 .layer-select { display: flex; flex: 1; min-width: 0; align-items: center; gap: 7px; padding: 3px; color: #344158; text-align: left; background: transparent; border: 0; font-size: 11px; font-weight: 700; }

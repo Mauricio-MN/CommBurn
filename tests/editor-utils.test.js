@@ -70,7 +70,7 @@ test("getProjectFilename sanitizes the project name", () => {
   const { getProjectFilename } = makeUtils();
   assert.equal(getProjectFilename("svg"), "Trabalho- laser-2026.svg");
   const blank = makeUtils({ projectNameInput: { value: "   " } });
-  assert.equal(blank.getProjectFilename("commburn.json"), "Trabalho sem título.commburn.json");
+  assert.equal(blank.getProjectFilename("cbj"), "Gravura sem título.cbj");
 });
 
 test("imageBlobFromDataUri decodes supported images and rejects others", async () => {
